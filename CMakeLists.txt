@@ -1,0 +1,90 @@
+cmake_minimum_required(VERSION 3.16)
+project(XJGUI CXX)
+
+# ---------------------------------------------------------------------------
+# XJGUI: a small, self-contained, cross-platform GUI framework for UNIX-like
+# systems. The portable core has zero OS/display dependencies; only the
+# Platform Abstraction Layer (platform.h) is implemented per system.
+#
+# Backend selection:
+#   -DXJGUI_BACKEND=x11   -> X11 (default when libX11 is available)
+#   -DXJGUI_BACKEND=stub  -> headless template backend (always builds)
+#   -DXJGUI_BACKEND=auto  -> x11 if found, else stub (default)
+# ---------------------------------------------------------------------------
+
+set(XJGUI_BACKEND "auto" CACHE STRING "x11 | stub | auto")
+
+if(XJGUI_BACKEND STREQUAL "auto")
+    find_package(X11)
+    if(X11_FOUND)
+        set(XJGUI_BACKEND "x11")
+    else()
+        set(XJGUI_BACKEND "stub")
+    endif()
+endif()
+
+find_package(Python3 REQUIRED)
+find_package(ZLIB REQUIRED)
+
+# Embed the bundled bitmap font as a C array (keeps the framework self-contained).
+set(FONT_BIN "${CMAKE_CURRENT_SOURCE_DIR}/fonts/hankaku.bin")
+set(FONT_INC "${CMAKE_CURRENT_BINARY_DIR}/font_data.inc")
+add_custom_command(
+    OUTPUT "${FONT_INC}"
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_font.py"
+            "${FONT_BIN}" "${FONT_INC}"
+    DEPENDS "${FONT_BIN}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_font.py"
+    VERBATIM)
+
+set(CORE_SRC
+    src/draw.cpp
+    src/font.cpp
+    src/font_ttf.cpp
+    src/widget.cpp
+    src/window.cpp
+    src/desktop.cpp
+    src/resource.cpp
+    src/cursor.cpp
+    src/theme.cpp
+    src/freedesktop.cpp
+    src/desktop_entry.cpp
+    src/app_registry.cpp
+    src/image/png.cpp
+    src/image/png_write.cpp
+    "${FONT_INC}")
+
+add_library(xjgui STATIC ${CORE_SRC})
+target_include_directories(xjgui PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>)
+target_include_directories(xjgui PRIVATE
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+target_compile_definitions(xjgui PRIVATE
+    "XJGUI_RESOURCE_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
+target_link_libraries(xjgui PUBLIC ZLIB::ZLIB)
+target_compile_features(xjgui PUBLIC cxx_std_17)
+
+if(XJGUI_BACKEND STREQUAL "x11")
+    find_package(X11 REQUIRED)
+    target_sources(xjgui PRIVATE src/platform/x11/platform_x11.cpp)
+    target_include_directories(xjgui PRIVATE ${X11_INCLUDE_DIR})
+    target_link_libraries(xjgui PUBLIC ${X11_LIBRARIES})
+    target_compile_definitions(xjgui PRIVATE XJGUI_BACKEND_X11=1)
+    message(STATUS "XJGUI backend: x11")
+else()
+    target_sources(xjgui PRIVATE src/platform/stub/platform_stub.cpp)
+    target_compile_definitions(xjgui PRIVATE XJGUI_BACKEND_STUB=1)
+    message(STATUS "XJGUI backend: stub")
+endif()
+
+# The desktop environment, the dock and the applications.
+option(XJGUI_BUILD_APPS "Build the XJGUI desktop, dock and applications" ON)
+if(XJGUI_BUILD_APPS)
+    add_subdirectory(apps)
+endif()
+
+option(XJGUI_BUILD_EXAMPLES "Build XJGUI examples" ON)
+if(XJGUI_BUILD_EXAMPLES)
+    add_subdirectory(examples)
+endif()

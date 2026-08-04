@@ -1,0 +1,15 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=Image Viewer
+Name[zh_CN]=图片查看器
+Comment=View pictures
+Comment[zh_CN]=查看图片
+Icon=multimedia-photo-viewer
+Exec=picturer %f
+Terminal=false
+MimeType=image/png;image/jpeg;
+Categories=Graphics;Viewer;
+Keywords=image;picture;tupian;
+X-XJGUI-App=picturer
+X-XJGUI-Icon=picviewer

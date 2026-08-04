@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=System Settings
+Name[zh_CN]=系统设置
+Comment=Configure the XJ380 desktop
+Comment[zh_CN]=配置 XJ380 桌面
+Icon=preferences-system
+Exec=ctrlmenu
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=settings;control;shezhi;
+X-XJGUI-App=ctrlmenu
+X-XJGUI-Icon=settings

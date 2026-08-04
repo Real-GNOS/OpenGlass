@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=Task Manager
+Name[zh_CN]=任务管理器
+Comment=Inspect processes and performance
+Comment[zh_CN]=查看进程和性能
+Icon=utilities-system-monitor
+Exec=taskmgr
+Terminal=false
+Categories=System;Monitor;
+Keywords=task;process;renwu;
+X-XJGUI-App=taskmgr
+X-XJGUI-Icon=unknowexe

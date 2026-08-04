@@ -1,0 +1,30 @@
+# The XJGUI application tree.
+#
+# Two core binaries plus one binary per application:
+#   xdesktopcore        background + start menu + window manager
+#   xdesktop-dock       top shortcut bar + bottom dock panel
+#   xdesktop-terminal   终端
+#   xdesktop-texter     文本编辑器
+#   xdesktop-fmanager   文件资源管理器
+#
+# Everything shares apps/common, which holds the desktop<->application contract
+# (content callbacks, the opener, the standalone runner).
+
+add_library(xjguiapps STATIC
+    common/app_shell.cpp
+    terminal/terminal.cpp
+    texter/texter.cpp
+    filemanager/filemanager.cpp)
+target_link_libraries(xjguiapps PUBLIC xjgui)
+target_compile_features(xjguiapps PUBLIC cxx_std_17)
+
+function(xjgui_app target)
+    add_executable(${target} ${ARGN})
+    target_link_libraries(${target} PRIVATE xjguiapps)
+endfunction()
+
+xjgui_app(xdesktopcore      desktop/main.cpp)
+xjgui_app(xdesktop-dock     dock/main.cpp)
+xjgui_app(xdesktop-terminal terminal/main.cpp)
+xjgui_app(xdesktop-texter   texter/main.cpp)
+xjgui_app(xdesktop-fmanager filemanager/main.cpp)

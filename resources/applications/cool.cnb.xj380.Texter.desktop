@@ -1,0 +1,17 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=Text Editor
+Name[zh_CN]=文本编辑器
+GenericName=Text Editor
+GenericName[zh_CN]=文本编辑
+Comment=Edit plain text files
+Comment[zh_CN]=编辑纯文本文件
+Icon=accessories-text-editor
+Exec=xdesktop-texter %f
+Terminal=false
+MimeType=text/plain;
+Categories=Utility;TextEditor;
+Keywords=text;editor;wenben;
+X-XJGUI-App=texter
+X-XJGUI-Icon=texter

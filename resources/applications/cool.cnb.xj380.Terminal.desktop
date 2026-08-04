@@ -1,0 +1,17 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=Terminal
+Name[zh_CN]=终端
+GenericName=Terminal Emulator
+GenericName[zh_CN]=终端模拟器
+Comment=Run shell commands on XJ380
+Comment[zh_CN]=在 XJ380 上运行命令
+Icon=utilities-terminal
+Exec=xdesktop-terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;command;zhongduan;
+X-XJGUI-App=shell
+X-XJGUI-Icon=terminal
+X-XJGUI-Core=true

@@ -1,0 +1,17 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=File Manager
+Name[zh_CN]=文件资源管理器
+GenericName=File Manager
+GenericName[zh_CN]=文件管理
+Comment=Browse the XJ380 file system
+Comment[zh_CN]=浏览 XJ380 文件系统
+Icon=system-file-manager
+Exec=xdesktop-fmanager
+Terminal=false
+Categories=System;FileTools;FileManager;
+Keywords=file;explorer;wenjian;
+X-XJGUI-App=fmanager
+X-XJGUI-Icon=folder
+X-XJGUI-Core=true

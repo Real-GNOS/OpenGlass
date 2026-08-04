@@ -1,0 +1,67 @@
+XJGUI (this derivative)
+Copyright (c) 2026 Yinyuan34513 (for modifications to the derivative work)
+
+This product is a derivative work based on the following original projects,
+whose copyright/attribution notices are retained in full below and must be
+preserved:
+
+  * OpenXJ380  — Apache License, Version 2.0 (Copyright XINGJI Studios)
+  * StardustUI — MIT License, Copyright (c) 2026 XINGJI Studios
+
+The author of this XJGUI derivative (Yinyuan34513) is NOT affiliated with
+XINGJI Studios / XINGJI Interactive Software, has never joined it, and is not
+and has never been a contributor to OpenXJ380 or any other XINGJI Studios
+project (and does not appear in any of their contributor lists). The upstream
+XINGJI Studios notices above refer only to the original OpenXJ380 and
+StardustUI works and are retained solely to satisfy the attribution
+requirements of their Apache-2.0 and MIT licenses.
+
+In accordance with the Apache License 2.0, and with the MIT license of
+StardustUI, all copyright, patent, trademark, and attribution notices from
+the original works are retained below and must be preserved in any derivative
+work. Any derivative work that incorporates XJGUI must be distributed under
+the Apache License, Version 2.0 (the same terms as OpenXJ380), and must retain
+this NOTICE file together with the copyright/permission notices embedded in
+the source files.
+
+================================================================================
+StardustUI (MIT)
+================================================================================
+Copyright (c) 2026 XINGJI Studios
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
+Bundled third-party components (notices are also embedded in the source files)
+================================================================================
+
+stb_image        (third_party/stb/stb_image.h)
+    MIT or public domain. Copyright (c) 2017 Sean Barrett.
+    See the notice embedded at the top of the file.
+
+stb_image_resize (third_party/stb/stb_image_resize.h)
+    MIT or public domain. Copyright (c) 2017 Sean Barrett.
+    See the notice embedded at the top of the file.
+
+stb_truetype     (third_party/stb/stb_truetype.h)
+    MIT or public domain. Copyright (c) 2017 Sean Barrett.
+    See the notice embedded at the top of the file.
+
+The complete set of third-party obligations for the wider XJ380 project is
+documented in the repository's THIRD_PARTY_NOTICES.md.

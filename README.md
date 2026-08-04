@@ -1,0 +1,111 @@
+# XJGUI
+
+A small, **self-contained, cross-platform GUI framework** for UNIX-like systems,
+built as a first-party component of the XJ380 project (independent of the XJ380
+kernel).
+
+- **Cross-platform**: runs on multiple UNIX systems via a Platform Abstraction
+  Layer. The default backend is **X11** (Linux/BSD); a headless **stub** backend
+  builds everywhere. Porting to a new system means implementing **six methods**
+  — see [PORTING.md](PORTING.md).
+- **Zero kernel dependency**: pure hosted C++17 (standard library only). The
+  directory can be copied into any UNIX tree and built with CMake.
+- **Self-contained**: the bitmap font is embedded at build time, so there is no
+  external font/runtime to install.
+
+## Layout
+
+```
+frameworks/XJGUI/
+├── CMakeLists.txt          # backend selection (x11 | stub | auto)
+├── PORTING.md              # how to port to a new platform (6-method contract)
+├── include/xjgui/          # public, portable API
+│   ├── pixmap.h            # CPU pixel buffer (the drawing surface)
+│   ├── draw.h              # 2D primitives (rect/line/blit/text)
+│   ├── font.h              # Font interface + BitmapFont + scalable TTFont
+│   ├── event.h             # portable input events + key codes
+│   ├── widget.h            # Panel / Label + widget tree
+│   ├── platform.h          # THE porting boundary (Platform PAL)
+│   ├── window.h            # Window + event loop
+│   └── desktop.h           # full desktop / window manager
+├── src/                    # portable core + per-backend platforms/
+│   ├── desktop.cpp         # window manager, top bar, dock, clock, cursor
+│   ├── font_ttf.cpp        # TTFont (stb_truetype-backed)
+│   └── third_party/stb/     # vendored third-party code (stb_*, public domain)
+├── fonts/                  # bundled fonts (no external dependency)
+│   ├── hankaku.bin         # 8x16 half-width bitmap font
+│   ├── XJ380F.ttf          # OS desktop TrueType font (primary)
+│   └── XJ380C.ttf          # OS desktop TrueType font (CJK fallback)
+├── tools/embed_font.py     # embeds hankaku.bin as a C array at build time
+└── examples/               # hello.cpp + desktop_demo.cpp
+```
+
+## Full desktop
+
+`xjgui::Desktop` is a tiny desktop environment / window manager modeled on the
+XJ380 OS desktop: a top shortcut bar (logo + live clock), a bottom dock with
+one button per window (click to focus / minimize), draggable / closable /
+resizable decorated windows, and a mouse cursor. All text is rendered with the
+OS desktop TrueType font (`load_ttf_font("XJ380F.ttf", "XJ380C.ttf")`), so the
+typography matches the OS. See `examples/desktop_demo.cpp`.
+
+## Fonts
+
+Two font backends share one `Font` interface (size-aware):
+- `BitmapFont` (default, `default_font()`): bundled 8x16 bitmap, zero deps.
+- `TTFont` (`load_ttf_font`): scalable TrueType via vendored stb_truetype.
+
+The desktop uses the TTFont so it renders with the OS's font. Fonts never touch
+the Platform PAL, so adding a new platform requires **no** font changes.
+
+## Build
+
+```sh
+cmake -B build .                       # auto-selects x11 if libX11 present
+# or force a backend:
+cmake -DXJGUI_BACKEND=x11 -B build .
+cmake -DXJGUI_BACKEND=stub -B build .  # headless / CI
+cmake --build build
+./build/examples/hello
+./build/examples/desktop_demo
+```
+
+## Quick start
+
+```cpp
+#include "xjgui/xjgui.h"
+using namespace xjgui;
+
+int main() {
+    Window win({480, 320, "demo"});
+    win.run([](Window& w) {
+        Event e;
+        while (w.poll(e)) if (e.type == EventType::Quit) { w.close(); return; }
+        fill_rect(w.canvas(), 0, 0, w.width(), w.height(), pack_rgba(30,30,42,255));
+        Label l; l.bounds = {20,20,0,0}; l.text = "hi"; l.draw(w.canvas());
+    });
+}
+```
+
+All drawing goes through the portable `Pixmap` + `draw` APIs; the backend only
+ever sees the final `Pixmap` in `present()`.
+
+## License
+
+XJGUI is licensed under the **Apache License, Version 2.0** (see `LICENSE`).
+It is a derivative work of **OpenXJ380** (Apache-2.0, XINGJI Studios) and
+**StardustUI** (MIT, Copyright (c) 2026 XINGJI Studios). All original
+copyright, patent, trademark, and attribution notices are preserved in the
+`NOTICE` file and in the headers of bundled third-party sources
+(e.g. `third_party/stb/stb_image.h`).
+
+The XJGUI derivative in this tree is copyrighted by **Yinyuan34513**, who is
+not affiliated with XINGJI Studios / XINGJI Interactive Software, has never
+joined it, and is not and has never been a contributor to OpenXJ380 or any
+other XINGJI Studios project (and does not appear in any of their contributor
+lists). The XINGJI Studios attributions above refer only to the upstream
+OpenXJ380/StardustUI works and are retained per their license requirements.
+
+Any derivative work that incorporates XJGUI must be distributed under the
+Apache License, Version 2.0, and must retain the `LICENSE` and `NOTICE` files
+and the embedded source notices.

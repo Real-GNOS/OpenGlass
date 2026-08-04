@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=Browser
+Name[zh_CN]=浏览器
+Comment=Browse the web
+Comment[zh_CN]=浏览网页
+Icon=web-browser
+Exec=browser %u
+Terminal=false
+Categories=Network;WebBrowser;
+Keywords=web;browser;liulanqi;
+X-XJGUI-App=browser
+X-XJGUI-Icon=unknowexe
