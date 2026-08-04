@@ -1,0 +1,50 @@
+# XJGUI (OpenGlass) release workflow.
+# Triggered by pushing a tag like `v0.1`; builds the X11 backend, smoke-tests
+# the headless render, packages the desktop applications, and publishes a GitHub
+# Release with the binaries attached (source archives are added automatically).
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libx11-dev zlib1g-dev pkg-config
+
+    - name: Configure CMake
+      run: cmake -B ${{github.workspace}}/build -DCMAKE_BUILD_TYPE=Release -DXJGUI_BACKEND=x11
+
+    - name: Build
+      run: cmake --build ${{github.workspace}}/build --config Release -j$(nproc)
+
+    - name: Smoke test (headless desktop render)
+      run: ${{github.workspace}}/build/apps/xdesktopcore --png /tmp/xjgui_desktop.png
+
+    - name: Package binaries
+      run: |
+        mkdir -p dist
+        cp ${{github.workspace}}/build/apps/xdesktopcore      dist/
+        cp ${{github.workspace}}/build/apps/xdesktop-dock     dist/
+        cp ${{github.workspace}}/build/apps/xdesktop-terminal dist/
+        cp ${{github.workspace}}/build/apps/xdesktop-texter   dist/
+        cp ${{github.workspace}}/build/apps/xdesktop-fmanager dist/
+        tar czf xjgui-linux-x11.tar.gz -C dist .
+
+    - name: Publish GitHub Release
+      uses: softprops/action-gh-release@v2
+      with:
+        files: xjgui-linux-x11.tar.gz
+        generate_release_notes: true
