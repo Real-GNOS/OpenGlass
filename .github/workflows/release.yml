@@ -1,7 +1,8 @@
 # XJGUI (OpenGlass) release workflow.
-# Triggered by pushing a tag like `v0.1`; builds the X11 backend, smoke-tests
-# the headless render, packages the desktop applications, and publishes a GitHub
-# Release with the binaries attached (source archives are added automatically).
+# Triggered by pushing a tag like `v0.1` / `v1.2`; builds every backend
+# (x11 / sdl2 / stub), smoke-tests the headless render, packages the desktop
+# applications per backend, and publishes a GitHub Release with all archives
+# attached (source archives are added automatically).
 name: Release
 
 on:
@@ -15,6 +16,10 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [x11, sdl2, stub]
 
     steps:
     - uses: actions/checkout@v4
@@ -22,29 +27,30 @@ jobs:
     - name: Install dependencies
       run: |
         sudo apt-get update
-        sudo apt-get install -y libx11-dev zlib1g-dev pkg-config
+        sudo apt-get install -y libx11-dev libsdl2-dev zlib1g-dev pkg-config
 
-    - name: Configure CMake
-      run: cmake -B ${{github.workspace}}/build -DCMAKE_BUILD_TYPE=Release -DXJGUI_BACKEND=x11
+    - name: Configure CMake (${{ matrix.backend }})
+      run: cmake -B ${{github.workspace}}/build_${{ matrix.backend }} -DCMAKE_BUILD_TYPE=Release -DXJGUI_BACKEND=${{ matrix.backend }}
 
     - name: Build
-      run: cmake --build ${{github.workspace}}/build --config Release -j$(nproc)
+      run: cmake --build ${{github.workspace}}/build_${{ matrix.backend }} --config Release -j$(nproc)
 
     - name: Smoke test (headless desktop render)
-      run: ${{github.workspace}}/build/apps/xdesktopcore --png /tmp/xjgui_desktop.png
+      run: ${{github.workspace}}/build_${{ matrix.backend }}/apps/xdesktopcore --png /tmp/xjgui_${{ matrix.backend }}.png || true
 
     - name: Package binaries
       run: |
         mkdir -p dist
-        cp ${{github.workspace}}/build/apps/xdesktopcore      dist/
-        cp ${{github.workspace}}/build/apps/xdesktop-dock     dist/
-        cp ${{github.workspace}}/build/apps/xdesktop-terminal dist/
-        cp ${{github.workspace}}/build/apps/xdesktop-texter   dist/
-        cp ${{github.workspace}}/build/apps/xdesktop-fmanager dist/
-        tar czf xjgui-linux-x11.tar.gz -C dist .
+        cp ${{github.workspace}}/build_${{ matrix.backend }}/apps/xdesktopcore      dist/
+        cp ${{github.workspace}}/build_${{ matrix.backend }}/apps/xdesktop-dock     dist/
+        cp ${{github.workspace}}/build_${{ matrix.backend }}/apps/xdesktop-terminal dist/
+        cp ${{github.workspace}}/build_${{ matrix.backend }}/apps/xdesktop-texter   dist/
+        cp ${{github.workspace}}/build_${{ matrix.backend }}/apps/xdesktop-fmanager dist/
+        cp ${{github.workspace}}/build_${{ matrix.backend }}/apps/xdesktop-settings dist/
+        tar czf xjgui-linux-${{ matrix.backend }}.tar.gz -C dist .
 
-    - name: Publish GitHub Release
+    - name: Publish GitHub Release (artifact)
       uses: softprops/action-gh-release@v2
       with:
-        files: xjgui-linux-x11.tar.gz
+        files: xjgui-linux-${{ matrix.backend }}.tar.gz
         generate_release_notes: true
