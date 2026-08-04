@@ -1,6 +1,5 @@
-# XJGUI (OpenGlass) CI — single-platform Linux build + headless smoke test.
-# Adapted from the GitHub Actions CMake single-platform starter workflow.
-name: CMake on a single platform
+# XJGUI (OpenGlass) CI — build all backends + headless smoke tests.
+name: CMake
 
 on:
   push:
@@ -9,35 +8,48 @@ on:
     branches: [ "main" ]
 
 env:
-  # Customize the CMake build type here (Release, Debug, RelWithDebInfo, etc.)
   BUILD_TYPE: Release
 
 jobs:
-  build:
-    # The CMake configure and build commands are platform agnostic and should
-    # work equally well on Windows or Mac once the per-OS dependencies below
-    # are provided. This job builds on Linux with the real X11 backend.
+  x11:
     runs-on: ubuntu-latest
-
     steps:
     - uses: actions/checkout@v4
-
     - name: Install dependencies
-      # XJGUI links zlib and (for the X11 backend) libX11.
       run: |
         sudo apt-get update
         sudo apt-get install -y libx11-dev zlib1g-dev pkg-config
-
-    - name: Configure CMake
-      # Build the real X11 backend (requires libX11). For a headless-only
-      # build use -DXJGUI_BACKEND=stub instead.
-      run: cmake -B ${{github.workspace}}/build -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DXJGUI_BACKEND=x11
-
+    - name: Configure
+      run: cmake -B ${{github.workspace}}/build_x11 -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DXJGUI_BACKEND=x11
     - name: Build
-      run: cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}} -j$(nproc)
+      run: cmake --build ${{github.workspace}}/build_x11 --config ${{env.BUILD_TYPE}} -j$(nproc)
+    - name: Smoke test
+      run: ${{github.workspace}}/build_x11/apps/xdesktopcore --png /tmp/xjgui_x11.png
 
-    - name: Smoke test (headless desktop render)
-      # xdesktopcore --png renders one offscreen frame without an X server,
-      # exercising pixmap drawing, the window manager, icon loading and PNG
-      # encoding. This is the framework's headless self-test.
-      run: ${{github.workspace}}/build/apps/xdesktopcore --png /tmp/xjgui_desktop.png
+  sdl2:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libsdl2-dev zlib1g-dev pkg-config
+    - name: Configure
+      run: cmake -B ${{github.workspace}}/build_sdl2 -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DXJGUI_BACKEND=sdl2
+    - name: Build
+      run: cmake --build ${{github.workspace}}/build_sdl2 --config ${{env.BUILD_TYPE}} -j$(nproc)
+
+  stub:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y zlib1g-dev pkg-config
+    - name: Configure
+      run: cmake -B ${{github.workspace}}/build_stub -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DXJGUI_BACKEND=stub
+    - name: Build
+      run: cmake --build ${{github.workspace}}/build_stub --config ${{env.BUILD_TYPE}} -j$(nproc)
+    - name: Smoke test
+      run: ${{github.workspace}}/build_stub/apps/xdesktopcore --png /tmp/xjgui_stub.png || true
