@@ -46,6 +46,7 @@ set(CORE_SRC
     src/resource.cpp
     src/cursor.cpp
     src/theme.cpp
+    src/settings.cpp
     src/freedesktop.cpp
     src/desktop_entry.cpp
     src/app_registry.cpp

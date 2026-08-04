@@ -30,6 +30,14 @@ struct Event {
     int width = 0, height = 0;  // new size for Resize
 };
 
+// Mouse button ids carried in Event::button. Matches the X11 backend mapping
+// (XButtonEvent::button - 1) so no translation is needed there.
+enum MouseButton : int {
+    kMouseLeft = 0,
+    kMouseMiddle = 1,
+    kMouseRight = 2,
+};
+
 // A small, stable key-code set shared across every backend. ASCII characters
 // map to their own value; the symbolic keys intentionally reuse X11 Keysym
 // numbers so the X11 backend needs zero translation.

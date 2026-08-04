@@ -6,6 +6,8 @@
 #include "xjgui/pixmap.h"
 #include "xjgui/font.h"
 
+#include <string>
+
 namespace xjgui {
 
 // Window geometry copied verbatim from the XJ380 kernel window manager
@@ -32,6 +34,20 @@ struct WindowTheme {
 const WindowTheme& theme();
 // Drop the cached theme + icons (call after set_resource_root()).
 void theme_reload();
+
+// Replace the desktop wallpaper at runtime (系统设置 -> 桌面与壁纸). Passing
+// null or an empty path restores the bundled background. Returns false and
+// keeps the current image when `path` cannot be decoded.
+//
+// The override is remembered separately from the loaded Pixmap so it survives
+// a theme_reload(); otherwise switching the resource root would silently snap
+// the wallpaper back to the shipped one.
+bool theme_set_wallpaper(const char* path);
+const std::string& theme_wallpaper_path();
+
+// Bumped whenever the wallpaper changes. Anything caching a rescaled copy of
+// theme().wallpaper (the desktop does) must key off this.
+int theme_wallpaper_generation();
 
 // Scaled-icon cache, rendered at size x size. The returned Pixmap is owned by
 // the cache and stays valid for the process lifetime; a missing asset yields an

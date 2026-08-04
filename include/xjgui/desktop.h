@@ -118,14 +118,38 @@ public:
     void close_start_menu();
     bool start_menu_open() const { return menu_open_; }
 
-    // Show only the shell furniture (top bar + dock + start menu) on a
-    // transparent background. Used by the standalone `xdesktop-dock` panel.
-    void set_panel_mode(bool v) { panel_mode_ = v; }
+    // Start-menu width. The menu carries a status column on its right edge and
+    // can be widened by dragging its top edge, so the width is session state
+    // rather than the launcher's fixed WINDOW_WIDTH.
+    void set_menu_width(int w);
+    int menu_width() const { return menu_w_; }
 
-    // Draw the top shortcut bar and the bottom dock. `xdesktopcore` turns this
-    // off because the dock is a separate binary; the bottom-left start hot
-    // corner stays live either way.
-    void set_dock_visible(bool v) { show_dock_ = v; }
+    // The desktop context menu, opened by clicking the wallpaper with either
+    // button. `dock_variant` opens the shorter menu the dock shows on a
+    // right-click. The menu can be dragged around by its title strip.
+    void open_desk_menu(int x, int y, bool dock_variant);
+    void close_desk_menu();
+    bool desk_menu_open() const { return deskmenu_open_; }
+
+    // Show only the shell furniture (top bar + dock + start menu) on a
+    // transparent background. Used by the standalone `xdesktop-dock` panel,
+    // whose whole reason to exist is the dock — so this implies dock_builtin_.
+    void set_panel_mode(bool v) {
+        panel_mode_ = v;
+        if (v) dock_builtin_ = true;
+    }
+
+    // Does this binary own the top shortcut bar and the bottom dock at all?
+    // `xdesktopcore` says no by default because the dock is a separate binary;
+    // the bottom-left start hot corner stays live either way. This is a role
+    // flag, not a user preference — it is deliberately NOT persisted.
+    void set_dock_builtin(bool v) { dock_builtin_ = v; }
+
+    // Whether the dock furniture is on screen right now: this binary owns a
+    // dock AND the user has not hidden it. The user half lives in the session
+    // settings, so 系统设置 and the dock's own context menu drive one switch.
+    void set_dock_visible(bool v);
+    bool dock_visible() const;
 
 private:
     // One row of the start menu. `action` >= 0 is an XApp id; negatives are
@@ -138,13 +162,36 @@ private:
         const char* keywords; // ASCII search keys, copied from launcher.rs
         int action;
     };
-    enum : int { ACT_REBOOT = -1, ACT_SHUTDOWN = -2, ACT_REFRESH = -3 };
+    enum : int {
+        ACT_REBOOT = -1,
+        ACT_SHUTDOWN = -2,
+        ACT_REFRESH = -3,
+        ACT_DISPLAY_SETTINGS = -4,   // 系统设置, opened on its 显示 page
+        ACT_WALLPAPER_SETTINGS = -5, // 系统设置, opened on its 桌面与壁纸 page
+        ACT_IMPORT_WALLPAPER = -6,   // ... with the picture browser already open
+        ACT_TOGGLE_DOCK = -7,
+    };
+
+    // One row of the desktop context menu. A null title draws a separator.
+    struct DeskMenuItem {
+        const char* title;
+        const char* icon;
+        int action;
+    };
 
     static const MenuItem* menu_entries(int* count);
     void rebuild_menu_results();
     void activate_menu_item(int index);
-    int menu_origin_x() const { return (scrw_ - kMenuW) / 2; }
+    int menu_origin_x() const;
     int menu_origin_y() const;
+    int menu_list_w() const;  // menu width minus the status column
+
+    const DeskMenuItem* desk_menu_items(int* count) const;
+    int desk_menu_w() const;
+    int desk_menu_h() const;
+    int desk_menu_row_at(int mx, int my) const;  // -1 when outside a row
+    void activate_desk_menu(int row);
+    void open_settings_page(const char* hint);
 
     void init_common(int w, int h);
     void build_desktop_icons();
@@ -162,8 +209,12 @@ private:
     void draw_bottom_dock();
     void draw_dock_items();
     void draw_start_menu();
+    void draw_menu_status_bar(Pixmap& panel);
+    void draw_menu_grip();
     void draw_power_menu();
+    void draw_desk_menu();
     void draw_message_box();
+    void draw_dim_overlay();
     void draw_cursor_now();
 
     void on_event(const Event& e);
@@ -172,18 +223,24 @@ private:
     bool hit_topbar(int mx, int my) const;
     bool hit_dock(int mx, int my) const;
     bool hit_start_button(int mx, int my) const;
+    bool hit_menu_grip(int mx, int my) const;
+    int hit_menu_slider(int mx, int my) const;  // 0 none, 1 volume, 2 brightness
+    void drag_menu_slider(int which, int mx);
     int window_at(int mx, int my) const;
 
     int topbar_x1() const { return scrw_ * 3 / 16; }
     int topbar_x2() const { return scrw_ * 13 / 16; }
 
-    static const int kMenuW = 720;   // launcher.rs WINDOW_WIDTH
-    static const int kMenuH = 430;   // launcher.rs WINDOW_HEIGHT
-    static const int kMenuRows = 10; // launcher.rs MAX_RESULTS
+    static const int kMenuListW = 720;  // launcher.rs WINDOW_WIDTH
+    static const int kMenuH = 430;      // launcher.rs WINDOW_HEIGHT
+    static const int kMenuRows = 10;    // launcher.rs MAX_RESULTS
+    static const int kStatusW = 184;    // right-hand status column
+    static const int kMenuMinW = 520;
+    static const int kMenuMaxW = 1680;
 
     bool offscreen_ = false;
     bool panel_mode_ = false;
-    bool show_dock_ = true;
+    bool dock_builtin_ = false;
     Window* win_ = nullptr;
     Pixmap screen_;
     int scrw_ = 0, scry_ = 0;
@@ -210,6 +267,22 @@ private:
     int menu_sel_ = 0;
     std::vector<int> menu_results_;  // indices into menu_entries()
     std::string menu_status_;
+
+    // Start-menu width plus the two live interactions on it: the top-edge grip
+    // that resizes it and the status column's volume / brightness sliders.
+    int menu_w_ = kMenuListW + kStatusW;
+    bool menu_grip_hover_ = false;
+    bool menu_wdrag_ = false;
+    int menu_wdrag_mx_ = 0, menu_wdrag_w0_ = 0;
+    int menu_slider_drag_ = 0;  // 0 none, 1 volume, 2 brightness
+
+    // Desktop / dock context menu.
+    bool deskmenu_open_ = false;
+    bool deskmenu_dock_ = false;
+    int deskmenu_x_ = 0, deskmenu_y_ = 0;
+    int deskmenu_sel_ = -1;
+    bool deskmenu_drag_ = false;
+    int deskmenu_offx_ = 0, deskmenu_offy_ = 0;
 
     int msg_timer_ = 0;
     std::string msg_title_, msg_body_;

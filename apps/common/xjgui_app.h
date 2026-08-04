@@ -46,9 +46,9 @@ int run_standalone(int app, int argc, char** argv);
 const xjgui::Font* load_desktop_font();
 
 // ---- per-application content ---------------------------------------------
-// XJGUI provides three applications: 终端, 文本编辑器 and 文件资源管理器. The
-// remaining XApp ids stay in the registry (they are real XJ380 programs and the
-// launcher lists them), but this bundle declines to open them.
+// XJGUI provides four applications: 终端, 文本编辑器, 文件资源管理器 and
+// 系统设置. The remaining XApp ids stay in the registry (they are real XJ380
+// programs and the launcher lists them), but this bundle declines to open them.
 void terminal_draw(Pixmap& c);
 void terminal_key(int key, int mods);
 
@@ -61,5 +61,13 @@ void filemanager_draw(Pixmap& c);
 void filemanager_click(int x, int y, int button);
 void filemanager_key(int key, int mods);
 void filemanager_open(const char* path);
+
+void settings_draw(Pixmap& c);
+void settings_click(int x, int y, int button);
+void settings_key(int key, int mods);
+// Jump straight to a page: "wallpaper", "wallpaper-import", "display", "sound"
+// or "about". This is what the desktop's open hint (xapp_take_open_hint) and
+// the standalone --page flag feed, so 右键壁纸 -> 显示设置 opens on 显示.
+void settings_open(const char* page);
 
 }  // namespace xjapp

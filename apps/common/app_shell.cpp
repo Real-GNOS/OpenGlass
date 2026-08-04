@@ -21,6 +21,7 @@ namespace {
 
 const AppContent kContent[] = {
     {XAPP_FILE,     filemanager_draw, filemanager_key, filemanager_click},
+    {XAPP_SETTINGS, settings_draw,    settings_key,    settings_click},
     {XAPP_TERMINAL, terminal_draw,    terminal_key,    nullptr},
     {XAPP_TEXTER,   texter_draw,      texter_key,      texter_click},
 };
@@ -29,6 +30,11 @@ int open_in_desktop(Desktop& d, int app) {
     const AppInfo* info = xapp_info(app);
     const AppContent* content = content_for(app);
     if (!info || !content) return -1;
+
+    // The shell asks for a specific settings page when the request came from a
+    // context menu ("显示设置", "上传壁纸..."). Consuming the hint here rather
+    // than inside the draw callback keeps the side effect out of painting.
+    if (app == XAPP_SETTINGS) settings_open(xapp_take_open_hint());
 
     // Scale the authored size to the actual desktop resolution.
     int w = info->w, h = info->h;

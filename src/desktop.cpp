@@ -19,6 +19,7 @@
 #include "xjgui/draw.h"
 #include "xjgui/colors.h"
 #include "xjgui/theme.h"
+#include "xjgui/settings.h"
 #include "xjgui/apps.h"
 
 #include <algorithm>
@@ -79,6 +80,31 @@ void draw_power_glyph(Pixmap& dst, int x, int y, int size, uint32_t color) {
         dst.set_pixel(cx, cy - r - 1 + i, color);
         dst.set_pixel(cx + 1, cy - r - 1 + i, color);
     }
+}
+
+// Status-column geometry, panel-local. Drawing and hit-testing both read these,
+// so the sliders can never drift away from the pixels the user sees.
+const int kStatusPadX = 16;   // left inset inside the column
+const int kStatusPadR = 20;   // right inset
+const int kStatusVolY = 130;  // volume slider centre line
+const int kStatusBriY = 214;  // brightness slider centre line
+
+// Desktop context-menu metrics.
+const int kDeskMenuTitleH = 22;  // draggable title strip
+const int kDeskMenuRowH = 26;
+const int kDeskMenuSepH = 9;
+
+// A rounded-ish slider: 6px track with a 12px knob, drawn in the launcher
+// palette so the status column matches the rest of the start menu.
+void draw_slider(Pixmap& dst, int x1, int x2, int cy, int value, uint32_t track, uint32_t fill,
+                 uint32_t knob) {
+    if (x2 <= x1) return;
+    int v = value < 0 ? 0 : (value > 100 ? 100 : value);
+    int kx = x1 + (x2 - x1) * v / 100;
+    kfill_rect(dst, x1, cy - 3, x2, cy + 2, track);
+    if (kx > x1) kfill_rect(dst, x1, cy - 3, kx, cy + 2, fill);
+    kfill_rect(dst, kx - 5, cy - 7, kx + 5, cy + 6, knob);
+    kframe_rect(dst, kx - 5, cy - 7, kx + 5, cy + 6, track);
 }
 
 bool ascii_contains(const char* hay, const std::string& needle) {
@@ -153,8 +179,19 @@ void Desktop::init_common(int w, int h) {
     screen_.allocate(w, h, PixelFormat::RGBA8888);
     font_ = default_font();
     if (resource_root().empty()) xjgui::set_resource_root("");
+    settings_load();  // applies the saved wallpaper before the first frame
+    set_menu_width(menu_w_);
     build_desktop_icons();
     rebuild_menu_results();
+}
+
+void Desktop::set_dock_visible(bool v) { xjgui::set_dock_visible(v); }
+
+bool Desktop::dock_visible() const { return dock_builtin_ && settings().dock_visible; }
+
+void Desktop::set_menu_width(int w) {
+    int max_w = std::min((int)kMenuMaxW, std::max((int)kMenuMinW, scrw_ - 32));
+    menu_w_ = std::max((int)kMenuMinW, std::min(w, max_w));
 }
 
 void Desktop::resize_screen(int w, int h) {
@@ -163,6 +200,11 @@ void Desktop::resize_screen(int w, int h) {
     scry_ = h;
     screen_.allocate(w, h, PixelFormat::RGBA8888);
     build_desktop_icons();  // the icon grid is a function of the screen height
+    set_menu_width(menu_w_);  // a narrower screen must not leave the menu wider
+    if (deskmenu_open_) {
+        deskmenu_x_ = std::min(deskmenu_x_, std::max(0, scrw_ - desk_menu_w()));
+        deskmenu_y_ = std::min(deskmenu_y_, std::max(0, scry_ - desk_menu_h()));
+    }
     // Keep managed windows inside the new screen.
     for (auto& win : wins_) {
         if (win.is_maximized) {
@@ -321,30 +363,48 @@ void Desktop::render() {
         for (auto& w : wins_)
             if (w.visible && !w.minimized) composite_window(w);
     }
-    if (show_dock_ || panel_mode_) {
+    if (dock_visible()) {
         draw_top_bar();
         draw_bottom_dock();
         draw_dock_items();
     }
     if (menu_open_) draw_start_menu();
     if (power_open_) draw_power_menu();
+    if (deskmenu_open_) draw_desk_menu();
     if (msg_timer_ > 0) {
         draw_message_box();
         --msg_timer_;
     }
-    draw_cursor_now();
+    draw_dim_overlay();
+    // The cursor belongs to the desktop; the dock panel never draws it.
+    if (!panel_mode_)
+        draw_cursor_now();
+}
+
+void Desktop::draw_dim_overlay() {
+    // Software brightness: one translucent black sheet over the finished frame.
+    // The panel binary draws on a transparent surface, so dimming there would
+    // tint whatever is underneath it instead of the desktop it belongs to.
+    if (panel_mode_) return;
+    int b = settings().brightness;
+    if (b >= 100) return;
+    uint8_t a = (uint8_t)((100 - b) * 200 / 100);
+    blend_rect(screen_, 0, 0, scrw_, scry_, pack_rgba(0, 0, 0, a));
 }
 
 void Desktop::draw_wallpaper() {
     const Pixmap& wp = theme().wallpaper;
     if (wp.width <= 0) return;
     // Cached because resampling a 4K wallpaper every frame is not an option.
+    // The generation counter is what makes 系统设置 -> 桌面与壁纸 take effect:
+    // without it the cache would keep serving the previous picture.
     static Pixmap scaled;
-    static int cached_w = 0, cached_h = 0;
-    if (cached_w != scrw_ || cached_h != scry_) {
+    static int cached_w = 0, cached_h = 0, cached_gen = -1;
+    if (cached_w != scrw_ || cached_h != scry_ || cached_gen != theme_wallpaper_generation()) {
         scaled = resize_png(wp, scrw_, scry_);
         cached_w = scrw_;
         cached_h = scry_;
+        cached_gen = theme_wallpaper_generation();
     }
     if (scaled.width <= 0) return;
     for (int y = 0; y < scry_ && y < scaled.height; ++y)
@@ -451,10 +511,17 @@ void Desktop::draw_dock_items() {
 // --------------------------------------------------------------------------
 // Start menu — replica of user/launcher/launcher.rs "全局搜索"
 // --------------------------------------------------------------------------
+int Desktop::menu_origin_x() const {
+    int x = (scrw_ - menu_w_) / 2;
+    return x < 0 ? 0 : x;
+}
+
 int Desktop::menu_origin_y() const {
     int y = (scry_ - 48 - kMenuH) / 2;
     return y < 28 ? 28 : y;
 }
+
+int Desktop::menu_list_w() const { return std::max(320, menu_w_ - kStatusW); }
 
 void Desktop::rebuild_menu_results() {
     int count = 0;
@@ -530,7 +597,8 @@ void Desktop::activate_menu_item(int index) {
 
 void Desktop::draw_start_menu() {
     const int ox = menu_origin_x(), oy = menu_origin_y();
-    const int W = kMenuW, H = kMenuH;
+    const int W = menu_w_, H = kMenuH;
+    const int LW = menu_list_w();  // the launcher half; the rest is the status column
     Pixmap panel(W, H, PixelFormat::RGBA8888);
 
     // draw_window(): background, 1px border, top white highlight.
@@ -538,10 +606,10 @@ void Desktop::draw_start_menu() {
     kframe_rect(panel, 0, 0, W - 1, H - 1, LM_LINE());
     kfill_rect(panel, 1, 1, W - 2, 1, kcolor(0xffffffff));
 
-    // Search panel (16,16)-(W-17,66) with its bottom rule. The surfaces are
+    // Search panel (16,16)-(LW-17,66) with its bottom rule. The surfaces are
     // composited, not overwritten, so the glass layers stack.
-    kblend_rect(panel, 16, 16, W - 17, 66, LM_PANEL());
-    kfill_rect(panel, 16, 66, W - 17, 66, LM_LINE());
+    kblend_rect(panel, 16, 16, LW - 17, 66, LM_PANEL());
+    kfill_rect(panel, 16, 66, LW - 17, 66, LM_LINE());
     const Pixmap& search_icon = icon_pixmap("unknowfile", 16);
     if (search_icon.width > 0) blend_png(panel, 34, 33, search_icon);
 
@@ -550,14 +618,18 @@ void Desktop::draw_start_menu() {
     else
         font_->render_text(panel, 66, 31, menu_query_.c_str(), LM_TEXT(), 15);
 
-    // Result rows: ROW_TOP 86, ROW_HEIGHT 30.
+    // Result rows: ROW_TOP 86, ROW_HEIGHT 30. The subtitle and kind columns are
+    // proportional to the list width so a widened menu spreads out instead of
+    // leaving a gap on the right.
+    const int sub_x = std::max(170, std::min(LW * 250 / kMenuListW, LW - 200));
+    const int kind_x = LW - 88;
     int count = 0;
     const MenuItem* entries = menu_entries(&count);
     for (int i = 0; i < (int)menu_results_.size(); ++i) {
         const MenuItem& it = entries[menu_results_[i]];
         int y = 86 + i * 30;
         bool selected = (i == menu_sel_);
-        kblend_rect(panel, 16, y, W - 17, y + 28, selected ? LM_ROW_HOVER() : LM_PANEL());
+        kblend_rect(panel, 16, y, LW - 17, y + 28, selected ? LM_ROW_HOVER() : LM_PANEL());
         if (selected) kfill_rect(panel, 16, y, 20, y + 28, LM_ACCENT());
 
         if (it.icon[0]) {
@@ -567,15 +639,17 @@ void Desktop::draw_start_menu() {
             draw_power_glyph(panel, 38, y + 6, 14, LM_ACCENT());
         }
         font_->render_text(panel, 64, y + 5, it.title, LM_TEXT(), 11);
-        font_->render_text(panel, 250, y + 6, it.subtitle, LM_MUTED(), 10);
-        font_->render_text(panel, 632, y + 6, it.kind, LM_MUTED(), 10);
-        kfill_rect(panel, 28, y + 29, W - 28, y + 29, LM_LINE());
+        font_->render_text(panel, sub_x, y + 6, it.subtitle, LM_MUTED(), 10);
+        font_->render_text(panel, kind_x, y + 6, it.kind, LM_MUTED(), 10);
+        kfill_rect(panel, 28, y + 29, LW - 28, y + 29, LM_LINE());
     }
 
     if (menu_results_.empty())
         font_->render_text(panel, 34, 110, menu_status_.c_str(), LM_ERROR(), 12);
     else
         font_->render_text(panel, 28, H - 30, menu_status_.c_str(), LM_MUTED(), 10);
+
+    draw_menu_status_bar(panel);
 
     // The launcher runs frameless (XWIN_FRAME_OFF), so the panel is composited
     // straight onto the screen with a soft drop shadow underneath it. The
@@ -590,6 +664,80 @@ void Desktop::draw_start_menu() {
         blend_rect(screen_, x2, y1, 1, y2 - y1 + 1, sh);
     }
     blend_png(screen_, ox, oy, panel);
+    draw_menu_grip();
+}
+
+// The status column on the start menu's right edge: clock, volume, brightness
+// and the dock switch. Everything here is session state from settings.h — the
+// same record 系统设置 edits — so the two always agree.
+void Desktop::draw_menu_status_bar(Pixmap& panel) {
+    const int W = menu_w_, H = kMenuH;
+    const int sx = menu_list_w();
+    const int x1 = sx + kStatusPadX;
+    const int x2 = W - kStatusPadR;
+    const DesktopSettings& s = settings();
+
+    kblend_rect(panel, sx, 1, W - 2, H - 2, LM_PANEL());
+    kfill_rect(panel, sx, 1, sx, H - 2, LM_LINE());
+
+    std::time_t t = std::time(nullptr);
+    std::tm* lt = std::localtime(&t);
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%02d:%02d", lt ? lt->tm_hour : 0, lt ? lt->tm_min : 0);
+    font_->render_text(panel, x1, 16, buf, LM_TEXT(), 28);
+    if (lt) {
+        std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d", lt->tm_year + 1900, lt->tm_mon + 1,
+                      lt->tm_mday);
+        font_->render_text(panel, x1, 52, buf, LM_MUTED(), 10);
+    }
+    kfill_rect(panel, x1, 74, x2, 74, LM_LINE());
+
+    // 音量
+    std::snprintf(buf, sizeof(buf), "%d%%", s.muted ? 0 : s.volume);
+    font_->render_text(panel, x1, kStatusVolY - 32, "音量", LM_TEXT(), 11);
+    font_->render_text(panel, x2 - font_->measure(buf, 10), kStatusVolY - 31, buf, LM_MUTED(), 10);
+    draw_slider(panel, x1, x2, kStatusVolY, s.muted ? 0 : s.volume, LM_LINE(),
+                s.muted ? LM_MUTED() : LM_ACCENT(), kcolor(0xffffffff));
+    font_->render_text(panel, x1, kStatusVolY + 12, s.muted ? "已静音" : "点击滑条调节",
+                       s.muted ? LM_ERROR() : LM_MUTED(), 9);
+
+    // 亮度 — the slider runs the full 0..100 travel and maps onto the clamped
+    // kMinBrightness..100 range, so the knob still reaches both ends.
+    int bri_pct = (s.brightness - kMinBrightness) * 100 / (100 - kMinBrightness);
+    std::snprintf(buf, sizeof(buf), "%d%%", s.brightness);
+    font_->render_text(panel, x1, kStatusBriY - 32, "亮度", LM_TEXT(), 11);
+    font_->render_text(panel, x2 - font_->measure(buf, 10), kStatusBriY - 31, buf, LM_MUTED(), 10);
+    draw_slider(panel, x1, x2, kStatusBriY, bri_pct, LM_LINE(), LM_ACCENT(), kcolor(0xffffffff));
+    font_->render_text(panel, x1, kStatusBriY + 12, "软件亮度，不改动显示器", LM_MUTED(), 9);
+
+    kfill_rect(panel, x1, kStatusBriY + 34, x2, kStatusBriY + 34, LM_LINE());
+    font_->render_text(panel, x1, kStatusBriY + 44, "程序坞", LM_TEXT(), 11);
+    const char* dock_state = settings().dock_visible ? "已显示" : "已隐藏";
+    font_->render_text(panel, x2 - font_->measure(dock_state, 10), kStatusBriY + 45, dock_state,
+                       LM_MUTED(), 10);
+    const Pixmap& sw = icon_pixmap(settings().dock_visible ? "switch_on" : "switch_off", 28);
+    if (sw.width > 0) blend_png(panel, x1, kStatusBriY + 62, sw);
+
+    font_->render_text(panel, x1, H - 30, "拖动顶边可调宽", LM_MUTED(), 9);
+}
+
+// The width grab handle. It only appears while the pointer is on the menu's top
+// edge — "touch the top of the start menu and the handle shows up".
+void Desktop::draw_menu_grip() {
+    if (!menu_grip_hover_ && !menu_wdrag_) return;
+    const int ox = menu_origin_x(), oy = menu_origin_y();
+    const int cx = ox + menu_w_ / 2;
+    const uint32_t col = menu_wdrag_ ? LM_ACCENT() : kcolor(0x2878f0b4);
+
+    kblend_rect(screen_, cx - 74, oy - 9, cx + 74, oy - 1, kcolor(0xffffffdc));
+    kfill_rect(screen_, cx - 48, oy - 7, cx + 48, oy - 3, col);
+    for (int i = -1; i <= 1; ++i) kfill_rect(screen_, cx + i * 12 - 1, oy - 9, cx + i * 12 + 1, oy - 1, col);
+
+    if (menu_wdrag_) {
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "宽度 %d", menu_w_);
+        font_->render_text(screen_, cx + 84, oy - 12, buf, colors::WHITE(), 11);
+    }
 }
 
 void Desktop::draw_power_menu() {
@@ -599,6 +747,164 @@ void Desktop::draw_power_menu() {
     font_->render_text(screen_, x1 + 8, 28, "重启", colors::BLACK(), 10);
     font_->render_text(screen_, x1 + 8, 50, "关机", colors::BLACK(), 10);
     font_->render_text(screen_, x1 + 8, 72, "刷新", colors::BLACK(), 10);
+}
+
+// --------------------------------------------------------------------------
+// Desktop context menu — the "left menu" the wallpaper pops up, plus the dock's
+// own right-click menu. It is a shell surface, so it is drawn in the dock glass
+// palette rather than the launcher one.
+// --------------------------------------------------------------------------
+const Desktop::DeskMenuItem* Desktop::desk_menu_items(int* count) const {
+    // Right-clicking the dock: just the switch the user came for, plus a way
+    // into the page that owns it.
+    static const DeskMenuItem kDockMenu[] = {
+        {"隐藏程序坞", "d_system", ACT_TOGGLE_DOCK},
+        {"显示设置", "settings", ACT_DISPLAY_SETTINGS},
+    };
+    // Clicking the wallpaper: the common applications first (this is also the
+    // quick launcher), then everything that acts on the desktop itself.
+    static const DeskMenuItem kDeskMenu[] = {
+        {"终端", "terminal", XAPP_TERMINAL},
+        {"文件资源管理器", "folder", XAPP_FILE},
+        {"文本编辑器", "texter", XAPP_TEXTER},
+        {"系统设置", "settings", XAPP_SETTINGS},
+        {nullptr, nullptr, 0},
+        {"显示设置", "settings", ACT_DISPLAY_SETTINGS},
+        {"设置壁纸", "picviewer", ACT_WALLPAPER_SETTINGS},
+        {"上传壁纸...", "folder", ACT_IMPORT_WALLPAPER},
+        {nullptr, nullptr, 0},
+        {"显示/隐藏程序坞", "d_system", ACT_TOGGLE_DOCK},
+        {"刷新桌面", "nextstep", ACT_REFRESH},
+    };
+    if (deskmenu_dock_) {
+        if (count) *count = (int)(sizeof(kDockMenu) / sizeof(kDockMenu[0]));
+        return kDockMenu;
+    }
+    if (count) *count = (int)(sizeof(kDeskMenu) / sizeof(kDeskMenu[0]));
+    return kDeskMenu;
+}
+
+int Desktop::desk_menu_w() const { return deskmenu_dock_ ? 176 : 216; }
+
+int Desktop::desk_menu_h() const {
+    int count = 0;
+    const DeskMenuItem* items = desk_menu_items(&count);
+    int h = kDeskMenuTitleH + 6;
+    for (int i = 0; i < count; ++i) h += items[i].title ? kDeskMenuRowH : kDeskMenuSepH;
+    return h + 6;
+}
+
+int Desktop::desk_menu_row_at(int mx, int my) const {
+    if (!deskmenu_open_) return -1;
+    if (mx < deskmenu_x_ || mx >= deskmenu_x_ + desk_menu_w()) return -1;
+    int count = 0;
+    const DeskMenuItem* items = desk_menu_items(&count);
+    int y = deskmenu_y_ + kDeskMenuTitleH + 6;
+    for (int i = 0; i < count; ++i) {
+        int h = items[i].title ? kDeskMenuRowH : kDeskMenuSepH;
+        if (items[i].title && my >= y && my < y + h) return i;
+        y += h;
+    }
+    return -1;
+}
+
+void Desktop::open_desk_menu(int x, int y, bool dock_variant) {
+    deskmenu_open_ = true;
+    deskmenu_dock_ = dock_variant;
+    deskmenu_sel_ = -1;
+    deskmenu_drag_ = false;
+    // Keep the whole menu on screen wherever the pointer was.
+    deskmenu_x_ = std::max(0, std::min(x, scrw_ - desk_menu_w()));
+    deskmenu_y_ = std::max(0, std::min(y, scry_ - desk_menu_h()));
+}
+
+void Desktop::close_desk_menu() {
+    deskmenu_open_ = false;
+    deskmenu_drag_ = false;
+    deskmenu_sel_ = -1;
+}
+
+void Desktop::open_settings_page(const char* hint) {
+    xapp_set_open_hint(hint);
+    launch_app(XAPP_SETTINGS);
+}
+
+void Desktop::activate_desk_menu(int row) {
+    int count = 0;
+    const DeskMenuItem* items = desk_menu_items(&count);
+    if (row < 0 || row >= count || !items[row].title) return;
+    int action = items[row].action;
+    close_desk_menu();
+
+    switch (action) {
+        case ACT_DISPLAY_SETTINGS:
+            open_settings_page("display");
+            break;
+        case ACT_WALLPAPER_SETTINGS:
+            open_settings_page("wallpaper");
+            break;
+        case ACT_IMPORT_WALLPAPER:
+            open_settings_page("wallpaper-import");
+            break;
+        case ACT_TOGGLE_DOCK:
+            xjgui::set_dock_visible(!settings().dock_visible);
+            message_box("程序坞", settings().dock_visible ? "程序坞已显示"
+                                                          : "程序坞已隐藏，右键壁纸可恢复");
+            break;
+        case ACT_REFRESH:
+            build_desktop_icons();
+            break;
+        default:
+            launch_app(action);
+            break;
+    }
+}
+
+void Desktop::draw_desk_menu() {
+    const int x = deskmenu_x_, y = deskmenu_y_;
+    const int w = desk_menu_w(), h = desk_menu_h();
+
+    for (int s = 5; s >= 1; --s) {
+        uint32_t sh = pack_rgba(0, 0, 0, (uint8_t)(12 + (5 - s) * 5));
+        blend_rect(screen_, x - s, y - s, w + 2 * s, 1, sh);
+        blend_rect(screen_, x - s, y + h - 1 + s, w + 2 * s, 1, sh);
+        blend_rect(screen_, x - s, y - s, 1, h + 2 * s, sh);
+        blend_rect(screen_, x + w - 1 + s, y - s, 1, h + 2 * s, sh);
+    }
+
+    kblend_rect(screen_, x, y, x + w - 1, y + h - 1, kcolor(0xf7f9fce6));
+    kframe_rect(screen_, x, y, x + w - 1, y + h - 1, kcolor(0xd8e0ebff));
+
+    // Title strip — this is the drag handle ("拉着左键菜单").
+    kblend_rect(screen_, x + 1, y + 1, x + w - 2, y + kDeskMenuTitleH, kcolor(0xffffffb4));
+    font_->render_text(screen_, x + 10, y + 4, deskmenu_dock_ ? "程序坞" : "桌面",
+                       kcolor(0x152235ff), 11);
+    for (int i = 0; i < 3; ++i)
+        kfill_rect(screen_, x + w - 30 + i * 8, y + 8, x + w - 27 + i * 8, y + 11,
+                   kcolor(0x9eafc5ff));
+    kfill_rect(screen_, x + 1, y + kDeskMenuTitleH, x + w - 2, y + kDeskMenuTitleH,
+               kcolor(0xd8e0ebff));
+
+    int count = 0;
+    const DeskMenuItem* items = desk_menu_items(&count);
+    int ry = y + kDeskMenuTitleH + 6;
+    for (int i = 0; i < count; ++i) {
+        if (!items[i].title) {
+            kfill_rect(screen_, x + 10, ry + kDeskMenuSepH / 2, x + w - 11,
+                       ry + kDeskMenuSepH / 2, kcolor(0xd8e0ebff));
+            ry += kDeskMenuSepH;
+            continue;
+        }
+        if (i == deskmenu_sel_)
+            kblend_rect(screen_, x + 4, ry, x + w - 5, ry + kDeskMenuRowH - 1,
+                        kcolor(0xe8f1ffd2));
+        if (items[i].icon && items[i].icon[0]) {
+            const Pixmap& ico = icon_pixmap(items[i].icon, 16);
+            if (ico.width > 0) blend_png(screen_, x + 10, ry + 4, ico);
+        }
+        font_->render_text(screen_, x + 34, ry + 5, items[i].title, kcolor(0x152235ff), 11);
+        ry += kDeskMenuRowH;
+    }
 }
 
 void Desktop::draw_message_box() {
@@ -643,12 +949,12 @@ int Desktop::window_at(int mx, int my) const {
 }
 
 bool Desktop::hit_topbar(int mx, int my) const {
-    if (!show_dock_ && !panel_mode_) return false;
+    if (!dock_visible()) return false;
     return my >= 0 && my <= 23 && mx >= topbar_x1() && mx < topbar_x2();
 }
 
 bool Desktop::hit_dock(int mx, int my) const {
-    if (!show_dock_ && !panel_mode_) return false;
+    if (!dock_visible()) return false;
     return my >= scry_ - 87 && my <= scry_ - 1 && mx >= 0 && mx <= scrw_ * 3 / 4;
 }
 
@@ -658,15 +964,80 @@ bool Desktop::hit_start_button(int mx, int my) const {
     return mx > 24 && mx < 24 + 84 && my > scry_ - 87 && my < scry_ - 23;
 }
 
+bool Desktop::hit_menu_grip(int mx, int my) const {
+    if (!menu_open_) return false;
+    int oy = menu_origin_y();
+    int cx = menu_origin_x() + menu_w_ / 2;
+    return my >= oy - 10 && my <= oy + 8 && mx >= cx - 74 && mx <= cx + 74;
+}
+
+int Desktop::hit_menu_slider(int mx, int my) const {
+    if (!menu_open_) return 0;
+    int ox = menu_origin_x(), oy = menu_origin_y();
+    int lx = mx - ox, ly = my - oy;
+    if (lx < menu_list_w() + kStatusPadX - 10 || lx > menu_w_ - kStatusPadR + 10) return 0;
+    if (ly >= kStatusVolY - 12 && ly <= kStatusVolY + 12) return 1;
+    if (ly >= kStatusBriY - 12 && ly <= kStatusBriY + 12) return 2;
+    return 0;
+}
+
+void Desktop::drag_menu_slider(int which, int mx) {
+    int ox = menu_origin_x();
+    int x1 = ox + menu_list_w() + kStatusPadX;
+    int x2 = ox + menu_w_ - kStatusPadR;
+    if (x2 <= x1) return;
+    int pct = std::max(0, std::min(100, (mx - x1) * 100 / (x2 - x1)));
+    if (which == 1) {
+        set_volume(pct);
+        set_muted(pct == 0);
+    } else if (which == 2) {
+        set_brightness(kMinBrightness + pct * (100 - kMinBrightness) / 100);
+    }
+}
+
 // --------------------------------------------------------------------------
 // Input
 // --------------------------------------------------------------------------
 void Desktop::handle_click(int mx, int my, int button) {
+    // A menu that is already up owns the click: dismissing it must never fall
+    // through and pop the next surface underneath.
+    if (deskmenu_open_) {
+        int w = desk_menu_w(), h = desk_menu_h();
+        if (mx >= deskmenu_x_ && mx < deskmenu_x_ + w && my >= deskmenu_y_ &&
+            my < deskmenu_y_ + h) {
+            if (my < deskmenu_y_ + kDeskMenuTitleH) {  // title strip = drag handle
+                deskmenu_drag_ = true;
+                deskmenu_offx_ = mx - deskmenu_x_;
+                deskmenu_offy_ = my - deskmenu_y_;
+                return;
+            }
+            activate_desk_menu(desk_menu_row_at(mx, my));
+            return;
+        }
+        close_desk_menu();
+        return;
+    }
+
     if (menu_open_) {
+        // The top-edge grip and the status sliders sit outside the row area and
+        // are checked first, otherwise a click on them would close the menu.
+        if (hit_menu_grip(mx, my)) {
+            menu_wdrag_ = true;
+            menu_wdrag_mx_ = mx;
+            menu_wdrag_w0_ = menu_w_;
+            return;
+        }
+        if (int slider = hit_menu_slider(mx, my)) {
+            menu_slider_drag_ = slider;
+            drag_menu_slider(slider, mx);
+            return;
+        }
+
         int ox = menu_origin_x(), oy = menu_origin_y();
-        if (mx >= ox && mx < ox + kMenuW && my >= oy && my < oy + kMenuH) {
+        if (mx >= ox && mx < ox + menu_w_ && my >= oy && my < oy + kMenuH) {
             int row = (my - oy - 86) / 30;
-            if (row >= 0 && row < (int)menu_results_.size() && mx >= ox + 16 && mx < ox + kMenuW - 16) {
+            if (row >= 0 && row < (int)menu_results_.size() && mx >= ox + 16 &&
+                mx < ox + menu_list_w() - 16) {
                 menu_sel_ = row;
                 activate_menu_item(row);
             }
@@ -704,6 +1075,10 @@ void Desktop::handle_click(int mx, int my, int button) {
     }
 
     if (hit_dock(mx, my)) {
+        if (button == kMouseRight) {
+            open_desk_menu(mx, my - desk_menu_h(), true);
+            return;
+        }
         const int base = 132, slot = 80;
         for (size_t i = 0; i < wins_.size(); ++i) {
             int sx = base + (int)i * slot;
@@ -720,14 +1095,16 @@ void Desktop::handle_click(int mx, int my, int button) {
 
     int id = window_at(mx, my);
     if (id < 0) {
-        if (!panel_mode_) {
-            for (auto& ic : icons_) {
-                if (mx >= ic.x && mx < ic.x + 110 && my >= ic.y && my < ic.y + 110) {
-                    if (ic.app >= 0) launch_app(ic.app);
-                    return;
-                }
+        if (panel_mode_) return;
+        for (auto& ic : icons_) {
+            if (mx >= ic.x && mx < ic.x + 110 && my >= ic.y && my < ic.y + 110) {
+                if (ic.app >= 0) launch_app(ic.app);
+                return;
             }
         }
+        // Bare wallpaper: either button raises the desktop menu. The left
+        // button gets it too because that menu doubles as the quick launcher.
+        if (button == kMouseLeft || button == kMouseRight) open_desk_menu(mx, my, false);
         return;
     }
 

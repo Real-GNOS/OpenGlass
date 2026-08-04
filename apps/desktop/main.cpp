@@ -30,6 +30,34 @@
 
 #include <cstdio>
 #include <cstring>
+#include <unistd.h>
+
+// Spawn the dock panel as a separate process so it draws on its own window,
+// which the X11 stacking order places above the desktop.
+static void spawn_dock(const char* argv0, int width, int height, const char* root) {
+    std::string size_arg = std::to_string(width) + "x" + std::to_string(height);
+    pid_t pid = fork();
+    if (pid != 0) return;  // parent (or fork failure) continues
+
+    // Child: try the same directory as argv[0] first, then PATH.
+    if (const char* slash = std::strrchr(argv0, '/')) {
+        std::string path(argv0, slash - argv0 + 1);
+        path += "xdesktop-dock";
+        if (root && *root)
+            execl(path.c_str(), "xdesktop-dock", "--size", size_arg.c_str(),
+                  "--root", root, (char*)nullptr);
+        else
+            execl(path.c_str(), "xdesktop-dock", "--size", size_arg.c_str(),
+                  (char*)nullptr);
+    }
+    if (root && *root)
+        execlp("xdesktop-dock", "xdesktop-dock", "--size", size_arg.c_str(),
+               "--root", root, (char*)nullptr);
+    else
+        execlp("xdesktop-dock", "xdesktop-dock", "--size", size_arg.c_str(),
+               (char*)nullptr);
+    _exit(1);  // exec failed
+}
 
 using namespace xjgui;
 
@@ -38,7 +66,7 @@ int main(int argc, char** argv) {
     // resolution) is only the fallback when the display cannot be queried.
     int width = 1280, height = 768;
     display_size(&width, &height);
-    const char* png_path = nullptr;
+    const char* png_path = nullptr, *root_dir = nullptr;
     bool bare = false, with_dock = false, open_menu = false;
 
     for (int i = 1; i < argc; ++i) {
@@ -49,7 +77,8 @@ int main(int argc, char** argv) {
                 height = h;
             }
         } else if (std::strcmp(argv[i], "--root") == 0 && i + 1 < argc) {
-            set_resource_root(argv[++i]);
+            root_dir = argv[++i];
+            set_resource_root(root_dir);
         } else if (std::strcmp(argv[i], "--png") == 0 && i + 1 < argc) {
             png_path = argv[++i];
         } else if (std::strcmp(argv[i], "--dock") == 0) {
@@ -76,7 +105,7 @@ int main(int argc, char** argv) {
     if (png_path) {
         Desktop desk(width, height);
         desk.set_font(font);
-        desk.set_dock_visible(with_dock);
+        desk.set_dock_builtin(with_dock);
         // The screenshot must include the session's two core applications.
         if (!bare) open_core_apps(desk);
         if (open_menu) desk.open_start_menu();
@@ -99,9 +128,14 @@ int main(int argc, char** argv) {
         return 1;
     }
     desk.set_font(font);
-    desk.set_dock_visible(with_dock);
+    desk.set_dock_builtin(with_dock);
     if (!bare) open_core_apps(desk);
     if (open_menu) desk.open_start_menu();
+    // Launch the dock panel as a separate window on top of the desktop.
+    // `with_dock` means the core draws the dock itself (--dock flag), so the
+    // external binary is only needed when the core does NOT draw it.
+    if (!with_dock)
+        spawn_dock(argv[0], width, height, root_dir);
     desk.run();
     return 0;
 }

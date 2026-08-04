@@ -36,7 +36,7 @@ class Platform {
 public:
     virtual ~Platform() = default;
 
-    virtual SurfaceHandle create_window(int w, int h, const char* title) = 0;
+    virtual SurfaceHandle create_window(int w, int h, const char* title, bool transparent) = 0;
     virtual void destroy_window(SurfaceHandle h) = 0;
     virtual void present(SurfaceHandle h, const Pixmap& fb) = 0;
     virtual bool poll_event(Event& e) = 0;

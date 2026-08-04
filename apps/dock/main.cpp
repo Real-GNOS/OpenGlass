@@ -69,6 +69,7 @@ int main(int argc, char** argv) {
     cfg.width = width;
     cfg.height = height;
     cfg.title = "XJ380 Dock";
+    cfg.transparent = true;
     Desktop dock(cfg);
     if (!dock.running()) {
         std::printf("xdesktop-dock: no display\n");

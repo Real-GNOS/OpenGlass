@@ -14,6 +14,7 @@ struct WindowConfig {
     int width = 640;
     int height = 480;
     const char* title = "XJGUI";
+    bool transparent = false;  // ARGB window (dock panel, overlays)
 };
 
 // A window: owns one Pixmap (the drawing canvas) and a platform surface. The

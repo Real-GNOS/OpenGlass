@@ -6,6 +6,7 @@
 #   xdesktop-terminal   终端
 #   xdesktop-texter     文本编辑器
 #   xdesktop-fmanager   文件资源管理器
+#   xdesktop-settings   系统设置
 #
 # Everything shares apps/common, which holds the desktop<->application contract
 # (content callbacks, the opener, the standalone runner).
@@ -14,7 +15,8 @@ add_library(xjguiapps STATIC
     common/app_shell.cpp
     terminal/terminal.cpp
     texter/texter.cpp
-    filemanager/filemanager.cpp)
+    filemanager/filemanager.cpp
+    settings/settings.cpp)
 target_link_libraries(xjguiapps PUBLIC xjgui)
 target_compile_features(xjguiapps PUBLIC cxx_std_17)
 
@@ -28,3 +30,4 @@ xjgui_app(xdesktop-dock     dock/main.cpp)
 xjgui_app(xdesktop-terminal terminal/main.cpp)
 xjgui_app(xdesktop-texter   texter/main.cpp)
 xjgui_app(xdesktop-fmanager filemanager/main.cpp)
+xjgui_app(xdesktop-settings settings/main.cpp)

@@ -25,6 +25,8 @@ struct X11Win {
     XImage* img = nullptr;
     Atom wm_delete = 0;
     int w = 0, h = 0;
+    int depth = 24;         // 24 (normal) or 32 (ARGB)
+    Visual* visual = nullptr;
     bool mapped = false;  // false once the server destroyed the window
 };
 
@@ -38,7 +40,7 @@ public:
     X11Platform() = default;
     ~X11Platform() override = default;
 
-    SurfaceHandle create_window(int w, int h, const char* title) override {
+    SurfaceHandle create_window(int w, int h, const char* title, bool transparent) override {
         X11Win* s = new X11Win;
         s->w = w;
         s->h = h;
@@ -50,13 +52,36 @@ public:
         }
         int screen = DefaultScreen(s->dpy);
         ::Window root = RootWindow(s->dpy, screen);
+
+        // For transparent windows (dock panel), find a 32-bit ARGB visual so
+        // alpha=0 pixels show through to the desktop underneath.  Requires a
+        // compositing WM; falls back to opaque if no ARGB visual exists.
+        XVisualInfo vinfo;
+        if (transparent &&
+            XMatchVisualInfo(s->dpy, screen, 32, TrueColor, &vinfo) &&
+            vinfo.depth == 32) {
+            s->depth = 32;
+            s->visual = vinfo.visual;
+        } else {
+            s->depth = 24;
+            s->visual = DefaultVisual(s->dpy, screen);
+        }
+
         XSetWindowAttributes attr;
         std::memset(&attr, 0, sizeof(attr));
         attr.background_pixel = BlackPixel(s->dpy, screen);
         attr.event_mask = ExposureMask | KeyPressMask | KeyReleaseMask | ButtonPressMask |
                           ButtonReleaseMask | PointerMotionMask | StructureNotifyMask;
-        s->win = XCreateWindow(s->dpy, root, 0, 0, (unsigned)w, (unsigned)h, 0, CopyFromParent,
-                               InputOutput, CopyFromParent, CWBackPixel | CWEventMask, &attr);
+        if (s->depth == 32) {
+            attr.colormap = XCreateColormap(s->dpy, root, s->visual, AllocNone);
+            s->win = XCreateWindow(s->dpy, root, 0, 0, (unsigned)w, (unsigned)h, 0,
+                                   s->depth, InputOutput, s->visual,
+                                   CWBackPixel | CWEventMask | CWColormap, &attr);
+        } else {
+            s->win = XCreateWindow(s->dpy, root, 0, 0, (unsigned)w, (unsigned)h, 0,
+                                   CopyFromParent, InputOutput, CopyFromParent,
+                                   CWBackPixel | CWEventMask, &attr);
+        }
 
         const char* name = title && *title ? title : "XJGUI";
         // XStoreName stores bytes in the host locale (usually Latin-1), which
@@ -101,11 +126,12 @@ public:
         XMapWindow(s->dpy, s->win);
         // Grab the keyboard focus ourselves so the window is immediately
         // typeable without the user having to click it first.
-        XSetInputFocus(s->dpy, s->win, RevertToParent, CurrentTime);
+        // Skip for transparent (panel) windows — the desktop owns the cursor.
+        if (!transparent)
+            XSetInputFocus(s->dpy, s->win, RevertToParent, CurrentTime);
         s->mapped = true;
 
-        Visual* vis = DefaultVisual(s->dpy, screen);
-        s->img = XCreateImage(s->dpy, vis, 24, ZPixmap, 0, nullptr, w, h, 32, 0);
+        s->img = XCreateImage(s->dpy, s->visual, s->depth, ZPixmap, 0, nullptr, w, h, 32, 0);
         s->img->data = (char*)std::malloc((size_t)s->img->bytes_per_line * h);
         s->img->byte_order = LSBFirst;  // host is little-endian; see present() note
         m_state = s;                    // remember for poll_event()
@@ -144,9 +170,17 @@ public:
                 uint8_t r = src[x * 4 + 0];
                 uint8_t g = src[x * 4 + 1];
                 uint8_t b = src[x * 4 + 2];
-                // TrueColor masks are R=0xFF0000,G=0x00FF00,B=0x0000FF with
-                // LSBFirst, so red lives in bits 16..23 of the stored uint32_t.
-                drow[x] = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+                uint8_t a = src[x * 4 + 3];
+                if (s->depth == 32) {
+                    // ARGB: alpha in bits 24..31, R=16..23, G=8..15, B=0..7
+                    // (standard X11 compositing ARGB layout).
+                    drow[x] = ((uint32_t)a << 24) | ((uint32_t)r << 16) |
+                              ((uint32_t)g << 8) | b;
+                } else {
+                    // TrueColor masks are R=0xFF0000,G=0x00FF00,B=0x0000FF with
+                    // LSBFirst, so red lives in bits 16..23 of the stored uint32_t.
+                    drow[x] = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+                }
             }
         }
         XPutImage(s->dpy, s->win, DefaultGC(s->dpy, DefaultScreen(s->dpy)), s->img, 0, 0, 0, 0,
@@ -237,8 +271,7 @@ private:
             XDestroyImage(s->img);
             s->img = nullptr;
         }
-        Visual* vis = DefaultVisual(s->dpy, DefaultScreen(s->dpy));
-        s->img = XCreateImage(s->dpy, vis, 24, ZPixmap, 0, nullptr, w, h, 32, 0);
+        s->img = XCreateImage(s->dpy, s->visual, s->depth, ZPixmap, 0, nullptr, w, h, 32, 0);
         if (!s->img) return;
         s->img->data = (char*)std::malloc((size_t)s->img->bytes_per_line * h);
         s->img->byte_order = LSBFirst;

@@ -17,7 +17,7 @@ namespace xjgui {
 
 class StubPlatform : public Platform {
 public:
-    SurfaceHandle create_window(int, int, const char*) override {
+    SurfaceHandle create_window(int, int, const char*, bool) override {
         // Return any non-null opaque token; present()/destroy_window() ignore
         // it. A real backend would allocate a native window struct here.
         return (SurfaceHandle)1;

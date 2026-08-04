@@ -39,6 +39,7 @@ const size_t kAppCount = sizeof(kApps) / sizeof(kApps[0]);
 
 AppOpenFn g_opener;
 const Font* g_app_font = nullptr;
+std::string g_open_hint;
 
 // kApps with the installed .desktop shortcuts applied. Built once; the string
 // pool keeps the overridden `const char*` fields alive for the process.
@@ -114,6 +115,18 @@ int xapp_open(Desktop& d, int app) {
     if (!g_opener) return -1;
     if (!xapp_info(app)) return -1;
     return g_opener(d, app);
+}
+
+void xapp_set_open_hint(const char* hint) { g_open_hint = hint ? hint : ""; }
+
+const char* xapp_take_open_hint() {
+    if (g_open_hint.empty()) return nullptr;
+    // Held in a second buffer so the caller keeps a valid pointer after the
+    // pending hint is cleared.
+    static std::string taken;
+    taken = g_open_hint;
+    g_open_hint.clear();
+    return taken.c_str();
 }
 
 std::vector<int> xapp_core_apps() {

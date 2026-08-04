@@ -69,6 +69,13 @@ bool xapp_has_opener();
 // window id, or -1 when no opener is installed / the app is unknown.
 int xapp_open(Desktop& d, int app);
 
+// One-shot hint handed to the next application the opener starts, naming the
+// screen it should come up on (e.g. the wallpaper context menu asks 系统设置
+// for "display"). The opener consumes it; an application that does not
+// understand the hint simply opens on its default page.
+void xapp_set_open_hint(const char* hint);
+const char* xapp_take_open_hint();
+
 // The session's core applications: every installed shortcut carrying
 // `X-XJGUI-Core=true`, sorted by app id. Falls back to the file manager and
 // the terminal when no shortcuts are installed.

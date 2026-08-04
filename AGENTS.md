@@ -1,6 +1,6 @@
 # XJGUI — PROJECT KNOWLEDGE BASE (for AI agents)
 
-**Generated:** 2026-08-04
+**Generated:** 2026-08-04 (settings/wallpaper/dock-context-menu pass)
 **Scope:** `frameworks/XJGUI/` — the XJ380 GUI framework, a self-contained C++17
 port of the XJ380 desktop environment that runs as native apps under a regular
 X11 window manager (Linux/UNIX). It is the *reference* GUI for XJ380 apps and is
@@ -20,8 +20,8 @@ XJGUI is **two things at once**:
    into an RGBA8888 `Pixmap` and only talks to the OS through one interface:
    `Platform` (`include/xjgui/platform.h`).
 2. A **replica of the XJ380 desktop shell** (start menu, dock, window chrome,
-   desktop icons) plus three bundled apps (终端/terminal, 文本编辑器/texter,
-   文件资源管理器/file manager), living in `apps/`.
+   desktop icons) plus four bundled apps (终端/terminal, 文本编辑器/texter,
+   文件资源管理器/file manager, 系统设置/settings), living in `apps/`.
 
 The single most important architectural rule: **the desktop decides WHERE a
 window goes and paints its frame; the application owns everything inside the
@@ -61,6 +61,7 @@ Produced binaries (in the build dir, under `apps/`):
 | `xdesktop-terminal` | `apps/terminal/main.cpp` | 终端 (standalone). |
 | `xdesktop-texter` | `apps/texter/main.cpp` | 文本编辑器 (standalone). |
 | `xdesktop-fmanager` | `apps/filemanager/main.cpp` | 文件资源管理器 (standalone). |
+| `xdesktop-settings` | `apps/settings/main.cpp` | 系统设置 (standalone). `--page wallpaper\|display\|sound\|about` opens on a given page. |
 
 Standalone apps accept `--frame` to paint the XJ380 window chrome (title bar
 with close button) inside the window — needed when the host WM is undecorated.
@@ -92,22 +93,24 @@ frameworks/XJGUI/
 │   ├── platform.h            # Platform PAL interface + create_platform()/display_size()
 │   ├── desktop.h             # Desktop WM + start menu + dock
 │   ├── apps.h                # XApp enum, AppInfo, xapp_default_size(), opener API
+│   ├── settings.h            # DesktopSettings (volume/brightness/dock/wallpaper) + persistence
 │   ├── font.h / theme.h      # fonts, palette
 │   └── ...
 ├── src/                      # PORTABLE CORE (no OS calls)
 │   ├── draw.cpp font.cpp font_ttf.cpp pixmap logic
 │   ├── window.cpp            # Window::run/poll/present
 │   ├── desktop.cpp           # the WM (window chrome, z-order, drag/resize, dock, menu)
-│   ├── app_registry.cpp      # XApp -> AppInfo table + xapp_default_size()
+│   ├── app_registry.cpp      # XApp -> AppInfo table + xapp_default_size() + open hint
+│   ├── settings.cpp          # ~/.config/xjgui/desktop.conf + wallpaper library
 │   ├── image/png*.cpp        # PNG decode/encode (zlib)
 │   └── platform/
 │       ├── x11/platform_x11.cpp   # THE X11 backend (window lifecycle, focus, titles, resize)
 │       └── stub/platform_stub.cpp # headless template backend
-├── apps/                     # the desktop shell + 3 bundled apps
+├── apps/                     # the desktop shell + 4 bundled apps
 │   ├── common/xjgui_app.h    # AppContent callbacks, run_standalone(), register_apps()
 │   ├── common/app_shell.cpp  # registry wiring, open_in_desktop(), run_standalone()
 │   ├── common/paint.h        # shared paint helpers (box, outline, sw, icon, scrollbar_v)
-│   ├── desktop/  dock/  terminal/  texter/  filemanager/  # one dir per app
+│   ├── desktop/  dock/  terminal/  texter/  filemanager/  settings/  # one dir per app
 │   └── CMakeLists.txt
 ├── examples/                 # minimal hello-world programs
 ├── resources/               # icons/ and fonts copied for runtime use
@@ -272,6 +275,39 @@ the top item navigated *up* instead of opening the file. Always `continue` on
 both `.` and `..`. The dialog is modal: `texter_key`/`texter_click` check
 `g_dlg.open` first and swallow all input while it is open.
 
+### 6.7 Session settings, and the two different "dock visible" flags
+`include/xjgui/settings.h` holds the session preferences (volume, brightness,
+dock visibility, wallpaper) in one process-global record persisted to
+`~/.config/xjgui/desktop.conf`. Both the shell (start-menu status column,
+context menus) and 系统设置 (`apps/settings/`) write through the same
+`set_volume` / `set_brightness` / `set_dock_visible` / `set_wallpaper` mutators,
+so they can never disagree. **Nothing here touches host hardware**: brightness
+is a translucent black sheet composited over the finished frame
+(`Desktop::draw_dim_overlay`) and volume is UI state only. That is deliberate —
+it keeps the stub backend and the headless `--png` self-test able to exercise
+these features.
+
+**The trap:** there are *two* dock flags and they mean different things.
+- `Desktop::set_dock_builtin(bool)` — a **binary role** flag: does this process
+  draw the dock at all? `xdesktopcore` says no by default (the dock is the
+  separate `xdesktop-dock` binary); `set_panel_mode(true)` implies yes. It is
+  **not** persisted.
+- `xjgui::set_dock_visible(bool)` — the **user preference**, persisted.
+
+`Desktop::dock_visible()` is the AND of the two. Wiring `--dock` to
+`set_dock_visible` instead (which an earlier revision did) makes every headless
+`xdesktopcore --png` run rewrite the user's config to `dock_visible=0`.
+
+The wallpaper override lives in `theme.cpp` (`g_wallpaper_path`), *not* in
+`WindowTheme`, so it survives a `theme_reload()`; `theme_wallpaper_generation()`
+is what invalidates the desktop's cached rescaled copy. Any new cache of
+`theme().wallpaper` must key off that counter.
+
+`xapp_set_open_hint()` / `xapp_take_open_hint()` is a one-shot channel so a
+context menu can ask for a specific settings page ("display", "wallpaper",
+"wallpaper-import"); `open_in_desktop()` consumes it and calls
+`settings_open()`. Consume it there, not in a draw callback.
+
 ---
 
 ## 7. DEBUGGING RECIPES (on a real X display)
@@ -326,6 +362,12 @@ destroyed window) — confirm with the `kill -0` check above.
   (§6.6) — skip `".."` too.
 - Do **not** let the desktop/app shell reach *inside* an app's content
   rectangle; the app owns its content, the shell owns the frame (§1).
+- Do **not** wire a binary's `--dock` role flag to the persisted
+  `set_dock_visible()` preference — use `set_dock_builtin()` (§6.7).
+- Do **not** cache `theme().wallpaper` without keying off
+  `theme_wallpaper_generation()` (§6.7).
+- Do **not** put the wallpaper override inside `WindowTheme`; a
+  `theme_reload()` would silently discard it (§6.7).
 - Keep the Portable Core free of OS/display calls. New system behaviour belongs
   in a `Platform` backend, not in `src/*.cpp`.
 
@@ -340,6 +382,9 @@ destroyed window) — confirm with the `kill -0` check above.
 | Add/adjust a bundled app's behaviour | `apps/<name>/<name>.cpp` |
 | Change app default sizes / scaling | `src/app_registry.cpp`, `include/xjgui/apps.h` |
 | Change the WM, dock, start menu, icons | `src/desktop.cpp`, `include/xjgui/desktop.h` |
+| Change a session preference / its persistence | `include/xjgui/settings.h`, `src/settings.cpp` |
+| Change the 系统设置 panel | `apps/settings/settings.cpp` |
+| Change the wallpaper pipeline | `src/theme.cpp`, `src/settings.cpp`, `Desktop::draw_wallpaper` |
 | Add a new app to the registry/opener | `src/app_registry.cpp`, `apps/common/app_shell.cpp`, `include/xjgui/apps.h` |
 | Port to a new OS/display | new `src/platform/<name>/platform_<name>.cpp`, then `PORTING.md` + `CMakeLists.txt` |
 | Headless / CI render check | `apps/desktop/main.cpp` (`xdesktopcore --png`) |

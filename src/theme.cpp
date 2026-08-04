@@ -32,6 +32,11 @@ namespace {
 WindowTheme* g_theme = nullptr;
 std::map<std::string, Pixmap>* g_icons = nullptr;
 
+// Runtime wallpaper override, kept out of WindowTheme so it outlives a
+// theme_reload() (see theme_set_wallpaper).
+std::string g_wallpaper_path;
+int g_wallpaper_gen = 0;
+
 bool load_into(const std::string& path, Pixmap& out) {
     if (load_png(path.c_str(), out) && out.width > 0) return true;
     out = Pixmap();
@@ -73,10 +78,11 @@ const WindowTheme& theme() {
     ok &= load_into(theme_png("max.png"), t.max);
     t.loaded = ok;
 
-    // The OS ships background2.png as the shell wallpaper; background3.png is
-    // the documented fallback.
-    if (!load_into(wallpaper_png("background2.png"), t.wallpaper))
-        load_into(wallpaper_png("background3.png"), t.wallpaper);
+    // The user's own picture wins; the OS ships background2.png as the shell
+    // wallpaper, with background3.png as the documented fallback.
+    if (g_wallpaper_path.empty() || !load_into(g_wallpaper_path, t.wallpaper))
+        if (!load_into(wallpaper_png("background2.png"), t.wallpaper))
+            load_into(wallpaper_png("background3.png"), t.wallpaper);
 
     load_into(logo_png("xj380.png"), t.logo_xj380);
     load_into(logo_png("xingji.png"), t.logo_xingji);
@@ -88,7 +94,34 @@ void theme_reload() {
     g_theme = nullptr;
     delete g_icons;
     g_icons = nullptr;
+    ++g_wallpaper_gen;  // the rebuilt theme hands out a different Pixmap
 }
+
+bool theme_set_wallpaper(const char* path) {
+    const WindowTheme& t = theme();  // make sure the cache exists
+    (void)t;
+
+    if (!path || !*path) {
+        g_wallpaper_path.clear();
+        if (!load_into(wallpaper_png("background2.png"), g_theme->wallpaper))
+            load_into(wallpaper_png("background3.png"), g_theme->wallpaper);
+        ++g_wallpaper_gen;
+        return true;
+    }
+
+    // Decode into a scratch Pixmap first: a broken file must not wipe the
+    // wallpaper the user is currently looking at.
+    Pixmap img;
+    if (!load_into(path, img)) return false;
+    g_theme->wallpaper = std::move(img);
+    g_wallpaper_path = path;
+    ++g_wallpaper_gen;
+    return true;
+}
+
+const std::string& theme_wallpaper_path() { return g_wallpaper_path; }
+
+int theme_wallpaper_generation() { return g_wallpaper_gen; }
 
 const Pixmap& icon_pixmap(const char* name, int size) {
     static Pixmap empty;

@@ -20,6 +20,7 @@
 #include "xjgui/platform.h"
 #include "xjgui/window.h"
 #include "xjgui/theme.h"
+#include "xjgui/settings.h"
 #include "xjgui/desktop.h"
 #include "xjgui/apps.h"
 #include "xjgui/image.h"

@@ -8,7 +8,7 @@ namespace xjgui {
 Window::Window(const WindowConfig& cfg) {
     surface_.allocate(cfg.width, cfg.height, PixelFormat::RGBA8888);
     platform_ = create_platform();
-    handle_ = platform_ ? platform_->create_window(cfg.width, cfg.height, cfg.title) : nullptr;
+    handle_ = platform_ ? platform_->create_window(cfg.width, cfg.height, cfg.title, cfg.transparent) : nullptr;
     if (!handle_) running_ = false;
 }
 
