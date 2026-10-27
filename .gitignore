@@ -1,0 +1,33 @@
+# CMake build products
+/build/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+font_data.inc
+
+# compiler/linker output
+*.a
+*.o
+*.o.d
+*.so
+*.dylib
+*.dll
+*.exe
+
+# in-source binaries
+/apps/xdesktopcore
+/apps/xdesktop-dock
+/apps/xdesktop-terminal
+/apps/xdesktop-texter
+/apps/xdesktop-fmanager
+/apps/*/xdesktop-*
+/examples/xdesktop
+/examples/desktop_demo
+/examples/hello
+
+# runtime/test output
+nohup.out
+*.log
+/xdesktop.png
+/openglass-*.png

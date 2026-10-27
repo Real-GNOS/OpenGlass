@@ -16,10 +16,12 @@ namespace xjgui {
 // A renderable font. Implementations are fully portable: they only draw glyph
 // bits into a Pixmap, so a new font never requires backend changes.
 //
-// The interface is size-aware: `size` is the desired pixel height (0 = the
-// font's native size). BitmapFont ignores `size` (fixed 8x16); TTFont uses it
-// for scalable rendering. All text in the framework ultimately flows through
-// these methods, so the desktop can render with the OS's TrueType font.
+// The interface is size-aware. `size` uses the XJ380 logical font-size scale:
+// XJ380's TTF renderer draws at 2x the supplied value (font/ttf/ttf.cpp uses
+// `pixels = size * 2`), and TTFont preserves that behavior so the ported UI
+// constants keep their original proportions. BitmapFont ignores `size`
+// (fixed 8x16). All text in the framework ultimately flows through these
+// methods, so the desktop can render with the OS's TrueType font.
 class Font {
 public:
     virtual ~Font() = default;
@@ -58,7 +60,7 @@ public:
     bool load(const char* path);
     // Glyphs missing from this font fall back to `fb` (e.g. a CJK companion).
     void set_fallback(TTFont* fb) { fallback_ = fb; }
-    int height(int size = 0) const override { return size > 0 ? size : 16; }
+    int height(int size = 0) const override { return size > 0 ? size * 2 : 32; }
     int char_width(uint32_t cp, int size = 0) const override;
     void render(Pixmap& dst, int x, int y, uint32_t cp, uint32_t color,
                 int size = 0) const override;

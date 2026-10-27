@@ -1,2 +1,0 @@
-/usr/bin/ar qc libxjguiapps.a CMakeFiles/xjguiapps.dir/common/app_shell.cpp.o CMakeFiles/xjguiapps.dir/terminal/terminal.cpp.o CMakeFiles/xjguiapps.dir/texter/texter.cpp.o CMakeFiles/xjguiapps.dir/filemanager/filemanager.cpp.o
-/usr/bin/ranlib libxjguiapps.a

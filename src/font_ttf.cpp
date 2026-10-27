@@ -61,16 +61,21 @@ bool TTFont::load(const char* path) {
 
 int TTFont::char_width(uint32_t cp, int size) const {
     if (!info_) return 0;
-    float scale = stbtt_ScaleForPixelHeight(info_, size > 0 ? size : 16);
-    int advance = 0, lsb = 0;
-    stbtt_GetCodepointHMetrics(info_, cp, &advance, &lsb);
-    int w = (int)(advance * scale);
-    if (w == 0 && fallback_) return fallback_->char_width(cp, size);
-    return w;
+    // XJ380's TTF_PrintFont renders at pixels = size * 2; keep the same scale
+    // so copied UI sizes (10/11/15) retain their original pixel dimensions.
+    float scale = stbtt_ScaleForPixelHeight(info_, (size > 0 ? size : 16) * 2);
+    if (stbtt_FindGlyphIndex(info_, cp) != 0) {
+        int advance = 0, lsb = 0;
+        stbtt_GetCodepointHMetrics(info_, cp, &advance, &lsb);
+        int w = (int)(advance * scale);
+        if (w != 0) return w;
+    }
+    if (fallback_) return fallback_->char_width(cp, size);
+    return 0;
 }
 
 void TTFont::render(Pixmap& dst, int x, int y, uint32_t cp, uint32_t color, int size) const {
-    int px_size = size > 0 ? size : 16;
+    int px_size = (size > 0 ? size : 16) * 2;
     const stbtt_fontinfo* fi = info_;
     const TTFont* used = this;
     if (!fi) {
@@ -86,11 +91,21 @@ void TTFont::render(Pixmap& dst, int x, int y, uint32_t cp, uint32_t color, int 
     stbtt_GetFontVMetrics(fi, &ascent, &descent, &line_gap);
 
     int w = 0, h = 0, ox = 0, oy = 0;
+    // stb_truetype returns the .notdef box for a missing codepoint, so an
+    // empty bitmap alone is not enough to detect fallback opportunities.
+    if (stbtt_FindGlyphIndex(fi, cp) == 0 && used->fallback_ && used->fallback_->info_) {
+        fi = used->fallback_->info_;
+        scale = stbtt_ScaleForPixelHeight(fi, px_size);
+        stbtt_GetFontVMetrics(fi, &ascent, &descent, &line_gap);
+    }
     unsigned char* bmp = stbtt_GetCodepointBitmap(fi, scale, scale, cp, &w, &h, &ox, &oy);
     if ((!bmp || w == 0 || h == 0) && used->fallback_ && used->fallback_->info_) {
-        // Missing glyph: try the fallback font (e.g. CJK companion).
+        // Missing glyph: try the fallback font (e.g. CJK companion). The
+        // fallback can have different metrics, so recompute scale/ascent.
         fi = used->fallback_->info_;
         std::free(bmp);
+        scale = stbtt_ScaleForPixelHeight(fi, px_size);
+        stbtt_GetFontVMetrics(fi, &ascent, &descent, &line_gap);
         bmp = stbtt_GetCodepointBitmap(fi, scale, scale, cp, &w, &h, &ox, &oy);
     }
     if (!bmp || w == 0 || h == 0) {
@@ -110,8 +125,9 @@ void TTFont::render(Pixmap& dst, int x, int y, uint32_t cp, uint32_t color, int 
             int dy = baseline + oy + j;
             uint32_t dstc = dst.get_pixel(dx, dy);
             uint8_t dr = (dstc >> 0) & 0xFF, dg = (dstc >> 8) & 0xFF, db = (dstc >> 16) & 0xFF;
+            int da = (dstc >> 24) & 0xFF;
             int sa = (fa * cov) / 255;  // effective source alpha
-            int oa = sa > (dstc & 0xFF) ? sa : (dstc & 0xFF);
+            int oa = sa > da ? sa : da;
             uint8_t orr = (uint8_t)((fr * sa + dr * (255 - sa)) / 255);
             uint8_t og = (uint8_t)((fg * sa + dg * (255 - sa)) / 255);
             uint8_t ob = (uint8_t)((fb * sa + db * (255 - sa)) / 255);

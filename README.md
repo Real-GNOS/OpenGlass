@@ -1,8 +1,8 @@
 # XJGUI
 
-A small, **self-contained, cross-platform GUI framework** for UNIX-like systems,
-built as a first-party component of the XJ380 project (independent of the XJ380
-kernel).
+A small, **portable, cross-platform GUI framework** for UNIX-like systems, plus
+an independent, hosted port/replica of the XJ380 desktop shell. This is not an
+official XINGJI Studios component and is not part of the XJ380 kernel.
 
 - **Cross-platform**: runs on multiple UNIX systems via a Platform Abstraction
   Layer. The default backend is **X11** (Linux/BSD); a headless **stub** backend
@@ -10,13 +10,15 @@ kernel).
   — see [PORTING.md](PORTING.md).
 - **Zero kernel dependency**: pure hosted C++17 (standard library only). The
   directory can be copied into any UNIX tree and built with CMake.
-- **Self-contained**: the bitmap font is embedded at build time, so there is no
-  external font/runtime to install.
+- **Bundled runtime resources**: the bitmap fallback is embedded at build time;
+  the full shell loads the shipped XJ380 theme, wallpaper, icons and fonts from
+  `resources/` and `fonts/` at runtime, so no external XJ380 installation is
+  required.
 
 ## Layout
 
 ```
-frameworks/XJGUI/
+XJGUI/
 ├── CMakeLists.txt          # backend selection (x11 | stub | auto)
 ├── PORTING.md              # how to port to a new platform (6-method contract)
 ├── include/xjgui/          # public, portable API
@@ -32,12 +34,14 @@ frameworks/XJGUI/
 │   ├── desktop.cpp         # window manager, top bar, dock, clock, cursor
 │   ├── font_ttf.cpp        # TTFont (stb_truetype-backed)
 │   └── third_party/stb/     # vendored third-party code (stb_*, public domain)
+├── apps/                   # terminal / texter / file manager + session shells
+├── resources/              # XJ380 theme, wallpaper, icons, .desktop shortcuts
 ├── fonts/                  # bundled fonts (no external dependency)
 │   ├── hankaku.bin         # 8x16 half-width bitmap font
 │   ├── XJ380F.ttf          # OS desktop TrueType font (primary)
 │   └── XJ380C.ttf          # OS desktop TrueType font (CJK fallback)
 ├── tools/embed_font.py     # embeds hankaku.bin as a C array at build time
-└── examples/               # hello.cpp + desktop_demo.cpp
+└── examples/               # hello.cpp, desktop_demo.cpp, xdesktop.cpp
 ```
 
 ## Full desktop
@@ -49,14 +53,23 @@ resizable decorated windows, and a mouse cursor. All text is rendered with the
 OS desktop TrueType font (`load_ttf_font("XJ380F.ttf", "XJ380C.ttf")`), so the
 typography matches the OS. See `examples/desktop_demo.cpp`.
 
+## Applications
+
+The session bundle implements the terminal, text editor and file manager. The
+start menu keeps the other XJ380 entries for parity; selecting one currently
+shows `未安装` until a corresponding implementation is added.
+
 ## Fonts
 
 Two font backends share one `Font` interface (size-aware):
 - `BitmapFont` (default, `default_font()`): bundled 8x16 bitmap, zero deps.
 - `TTFont` (`load_ttf_font`): scalable TrueType via vendored stb_truetype.
 
-The desktop uses the TTFont so it renders with the OS's font. Fonts never touch
-the Platform PAL, so adding a new platform requires **no** font changes.
+The desktop uses the TTFont so it renders with the OS's font. `TTFont` treats
+the supplied size as XJ380's logical font size and renders at 2x, matching
+XJ380's `pixels = size * 2`; the ported UI constants therefore keep their
+original pixel proportions. Fonts never touch the Platform PAL, so adding a new
+platform requires **no** font changes.
 
 ## Build
 
@@ -99,6 +112,11 @@ copyright, patent, trademark, and attribution notices are preserved in the
 `NOTICE` file and in the headers of bundled third-party sources
 (e.g. `third_party/stb/stb_image.h`).
 
+The bundled fonts are **not** relicensed under Apache-2.0: `XJ380F.ttf`
+(Source Han Sans CN Normal) and `XJ380C.ttf` (Maple Mono NF CN Light) remain
+under the SIL Open Font License 1.1. Their copyright notices and the full OFL
+text are in `THIRD_PARTY_NOTICES.md`.
+
 The XJGUI derivative in this tree is copyrighted by **Yinyuan34513**, who is
 not affiliated with XINGJI Studios / XINGJI Interactive Software, has never
 joined it, and is not and has never been a contributor to OpenXJ380 or any
@@ -106,6 +124,7 @@ other XINGJI Studios project (and does not appear in any of their contributor
 lists). The XINGJI Studios attributions above refer only to the upstream
 OpenXJ380/StardustUI works and are retained per their license requirements.
 
-Any derivative work that incorporates XJGUI must be distributed under the
-Apache License, Version 2.0, and must retain the `LICENSE` and `NOTICE` files
-and the embedded source notices.
+Any derivative work that incorporates XJGUI's original code must be distributed
+under the Apache License, Version 2.0, and must retain the `LICENSE` and `NOTICE`
+files and the embedded source notices. Bundled fonts remain under the SIL Open
+Font License 1.1 as described above.

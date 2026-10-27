@@ -19,10 +19,12 @@ requirements of their Apache-2.0 and MIT licenses.
 In accordance with the Apache License 2.0, and with the MIT license of
 StardustUI, all copyright, patent, trademark, and attribution notices from
 the original works are retained below and must be preserved in any derivative
-work. Any derivative work that incorporates XJGUI must be distributed under
-the Apache License, Version 2.0 (the same terms as OpenXJ380), and must retain
-this NOTICE file together with the copyright/permission notices embedded in
-the source files.
+work. Any derivative work that incorporates XJGUI's original code must be
+distributed under the Apache License, Version 2.0 (the same terms as
+OpenXJ380), and must retain this NOTICE file together with the
+copyright/permission notices embedded in the source files. The bundled fonts
+are not relicensed under Apache-2.0; they remain under the SIL Open Font
+License 1.1 (see below and THIRD_PARTY_NOTICES.md).
 
 ================================================================================
 StardustUI (MIT)
@@ -63,5 +65,19 @@ stb_truetype     (third_party/stb/stb_truetype.h)
     MIT or public domain. Copyright (c) 2017 Sean Barrett.
     See the notice embedded at the top of the file.
 
-The complete set of third-party obligations for the wider XJ380 project is
-documented in the repository's THIRD_PARTY_NOTICES.md.
+Bundled fonts (SIL Open Font License 1.1)
+    fonts/XJ380F.ttf — Source Han Sans CN Normal
+      Copyright © 2014, 2015 Adobe Systems Incorporated
+      (http://www.adobe.com/), with Reserved Font Name 'Source'.
+      Source is a trademark of Adobe Systems Incorporated in the United
+      States and/or other countries.
+
+    fonts/XJ380C.ttf — Maple Mono NF CN Light
+      Copyright 2022 The Maple Mono Project Authors
+      (https://github.com/subframe7536/maple-font).
+
+    These fonts are not relicensed under Apache-2.0. The full OFL 1.1 text and
+    font copyright notices are included in THIRD_PARTY_NOTICES.md.
+
+The complete set of third-party obligations for this repository is documented
+in THIRD_PARTY_NOTICES.md (included in this repository).

@@ -5,11 +5,12 @@
 
 // Umbrella header for the XJGUI cross-platform GUI framework.
 //
-// XJGUI is a small, self-contained, first-party GUI framework that runs on
-// multiple UNIX-like systems. The core (pixmap/draw/font/event/widget/window)
-// is 100% portable; only the Platform Abstraction Layer (platform.h) is
-// implemented per system. To port to a new OS you implement six methods --
-// see PORTING.md. The default UNIX backend is X11.
+// XJGUI is a small, portable GUI framework that runs on multiple UNIX-like
+// systems and includes an independent, hosted replica of the XJ380 desktop
+// shell. The core (pixmap/draw/font/event/widget/window) is 100% portable;
+// only the Platform Abstraction Layer (platform.h) is implemented per system.
+// To port to a new OS you implement six methods -- see PORTING.md. The default
+// UNIX backend is X11.
 
 #include "xjgui/pixmap.h"
 #include "xjgui/colors.h"

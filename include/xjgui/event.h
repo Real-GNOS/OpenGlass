@@ -24,7 +24,7 @@ enum class EventType {
 struct Event {
     EventType type = EventType::None;
     int x = 0, y = 0;        // mouse position for Mouse* events
-    int button = 0;          // 0=left, 1=middle, 2=right for MouseDown/Up
+    int button = 0;          // 0=left, 1=middle, 2=right, 3=wheel up, 4=wheel down
     int key = 0;             // portable key code (see KeyCode) for Key*
     int mods = 0;            // bitmask: 1=shift, 2=ctrl, 4=alt
     int width = 0, height = 0;  // new size for Resize
@@ -57,6 +57,18 @@ enum KeyCode : int {
     KEY_END = 0xFF57,
     KEY_INSERT = 0xFF63,
     KEY_DELETE = 0xFFFF,
+    KEY_F1 = 0xFFBE,
+    KEY_F2 = 0xFFBF,
+    KEY_F3 = 0xFFC0,
+    KEY_F4 = 0xFFC1,
+    KEY_F5 = 0xFFC2,
+    KEY_F6 = 0xFFC3,
+    KEY_F7 = 0xFFC4,
+    KEY_F8 = 0xFFC5,
+    KEY_F9 = 0xFFC6,
+    KEY_F10 = 0xFFC7,
+    KEY_F11 = 0xFFC8,
+    KEY_F12 = 0xFFC9,
     KEY_SPACE = ' ',
     KEY_SUPER_L = 0xFFEB,  // "Win" key — the XJ380 start-menu shortcut
     KEY_SUPER_R = 0xFFEC,

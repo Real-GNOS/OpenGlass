@@ -1,10 +1,11 @@
 # XJGUI — PROJECT KNOWLEDGE BASE (for AI agents)
 
 **Generated:** 2026-08-04 (settings/wallpaper/dock-context-menu pass)
-**Scope:** `frameworks/XJGUI/` — the XJ380 GUI framework, a self-contained C++17
-port of the XJ380 desktop environment that runs as native apps under a regular
-X11 window manager (Linux/UNIX). It is the *reference* GUI for XJ380 apps and is
-deliberately decoupled from the kernel.
+**Scope:** `XJGUI/` — an independent, self-contained C++17 port/replica of the
+XJ380 desktop environment that runs as native apps under a regular X11 window
+manager (Linux/UNIX). It is not an official XINGJI Studios component and is
+deliberately decoupled from the kernel. It is the GUI reference for the apps in
+this repository.
 
 This file is the deep-analysis companion to `README.md` (user-facing overview)
 and `PORTING.md` (how to add a new backend). Read it before changing the window
@@ -82,7 +83,7 @@ at runtime from `resources/` for CJK rendering.
 ## 3. DIRECTORY LAYOUT
 
 ```
-frameworks/XJGUI/
+XJGUI/
 ├── CMakeLists.txt            # backend selection, core + apps build
 ├── README.md                 # user-facing overview
 ├── PORTING.md                # how to implement a new Platform backend

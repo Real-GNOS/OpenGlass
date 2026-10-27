@@ -245,8 +245,9 @@ int visible_cols() {
 }
 
 // The kernel draws chrome text with xapi_DrawSWText, the built-in 8x16 face.
+// Logical size 8 gives TTFont the same 16px cell height.
 void sw(Pixmap& c, int x, int y, const char* s, uint32_t col) {
-    tx(c, x, y, s, kcolor(col), 15);
+    tx(c, x, y, s, kcolor(col), 8);
 }
 
 // -- editing ---------------------------------------------------------------

@@ -1,1 +1,0 @@
-/usr/bin/c++ -Wl,--dependency-file=CMakeFiles/xdesktop-dock.dir/link.d "CMakeFiles/xdesktop-dock.dir/dock/main.cpp.o" -o xdesktop-dock  libxjguiapps.a ../libxjgui.a /usr/lib/x86_64-linux-gnu/libz.so /usr/lib/x86_64-linux-gnu/libSM.so /usr/lib/x86_64-linux-gnu/libICE.so /usr/lib/x86_64-linux-gnu/libX11.so /usr/lib/x86_64-linux-gnu/libXext.so

@@ -7,12 +7,13 @@
 //   xdesktop --png out.png   -> render one frame offscreen and write a PNG
 //                                (headless self-test; works on any backend)
 //
-// The desktop is an exact, resource-faithful copy of the XJ380 OS shell:
-// wallpaper, desktop icon grid, top shortcut bar (星纪 logo + 5 shortcuts +
-// clock), bottom dock (big logo + per-window 64x64 icons + focus balls),
-// skyglass 9-patch window decorations, logo/power menu, message box, and a
-// 3-state software cursor. Real kernel assets (theme/skyglass, wallpaper,
-// logos, icons, XJ380F/XJ380C fonts) are loaded from the framework resources.
+// The desktop is an independent, resource-faithful replica of the visible
+// XJ380 shell: wallpaper, desktop icon grid, top shortcut bar (星纪 logo + 5
+// shortcuts + clock), bottom dock (big logo + per-window 64x64 icons + focus
+// balls), skyglass 9-patch window decorations, logo/power menu, message box,
+// and a 3-state software cursor. It is not an official XINGJI Studios build.
+// XJ380 assets (theme/skyglass, wallpaper, logos, icons, XJ380F/XJ380C fonts)
+// are loaded from the framework resources.
 
 #include "xjgui/xjgui.h"
 

@@ -196,12 +196,12 @@ public:
             switch (ev.type) {
                 case KeyPress:
                     e.type = EventType::KeyDown;
-                    e.key = (int)XLookupKeysym(&ev.xkey, 0);
+                    e.key = key_from_event(ev.xkey);
                     e.mods = mods_from_state(ev.xkey.state);
                     return true;
                 case KeyRelease:
                     e.type = EventType::KeyUp;
-                    e.key = (int)XLookupKeysym(&ev.xkey, 0);
+                    e.key = key_from_event(ev.xkey);
                     e.mods = mods_from_state(ev.xkey.state);
                     return true;
                 case ButtonPress:
@@ -283,6 +283,19 @@ private:
         if (state & ControlMask) m |= 2;
         if (state & Mod1Mask) m |= 4;  // Alt
         return m;
+    }
+
+    // XLookupKeysym(x, 0) always returns the unshifted level, which made every
+    // GUI app receive lowercase letters and digits.  Pick the shifted level for
+    // printable keys, while leaving named keys (arrows, Tab, F-keys) alone.
+    static int key_from_event(XKeyEvent& ev) {
+        bool shift = (ev.state & ShiftMask) != 0;
+        bool caps = (ev.state & LockMask) != 0;
+        int level = (shift != caps) ? 1 : 0;
+        KeySym ks = XLookupKeysym(&ev, level);
+        if (level == 1 && (ks < 0x20 || (ks >= 0x7f && ks < 0x100)))
+            ks = XLookupKeysym(&ev, 0);
+        return (int)ks;
     }
 
     // For poll_event we need the win state; store the last-created window.

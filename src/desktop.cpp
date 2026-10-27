@@ -51,13 +51,12 @@ const char kOutFocusBall[4][5] = {
 // user/dock/dock.cpp: DOCK_GLASS 0xffffff7d.
 inline uint32_t dock_glass() { return kcolor(0xffffff7d); }
 
-// user/launcher/launcher.rs palette, with the surfaces turned to glass so the
-// start menu reads as translucent like the dock does. The kernel launcher is
-// opaque; the port deliberately is not.
-inline uint32_t LM_BG() { return kcolor(0xf7f9fcc8); }
-inline uint32_t LM_PANEL() { return kcolor(0xffffff8c); }
+// user/launcher/launcher.rs palette. The kernel launcher is opaque; keep the
+// same surface alphas here so the start menu matches the OS.
+inline uint32_t LM_BG() { return kcolor(0xf7f9fcff); }
+inline uint32_t LM_PANEL() { return kcolor(0xffffffff); }
 inline uint32_t LM_ACCENT() { return kcolor(0x2878f0ff); }
-inline uint32_t LM_ROW_HOVER() { return kcolor(0xe8f1ffd2); }
+inline uint32_t LM_ROW_HOVER() { return kcolor(0xe8f1ffff); }
 inline uint32_t LM_TEXT() { return kcolor(0x152235ff); }
 inline uint32_t LM_MUTED() { return kcolor(0x607085ff); }
 inline uint32_t LM_LINE() { return kcolor(0xd8e0ebff); }
@@ -606,8 +605,8 @@ void Desktop::draw_start_menu() {
     kframe_rect(panel, 0, 0, W - 1, H - 1, LM_LINE());
     kfill_rect(panel, 1, 1, W - 2, 1, kcolor(0xffffffff));
 
-    // Search panel (16,16)-(LW-17,66) with its bottom rule. The surfaces are
-    // composited, not overwritten, so the glass layers stack.
+    // Search panel (16,16)-(LW-17,66) with its bottom rule. The launcher
+    // surfaces are opaque, matching launcher.rs.
     kblend_rect(panel, 16, 16, LW - 17, 66, LM_PANEL());
     kfill_rect(panel, 16, 66, LW - 17, 66, LM_LINE());
     const Pixmap& search_icon = icon_pixmap("unknowfile", 16);

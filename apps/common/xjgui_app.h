@@ -51,6 +51,7 @@ const xjgui::Font* load_desktop_font();
 // programs and the launcher lists them), but this bundle declines to open them.
 void terminal_draw(Pixmap& c);
 void terminal_key(int key, int mods);
+void terminal_click(int x, int y, int button);
 
 void texter_draw(Pixmap& c);
 void texter_key(int key, int mods);

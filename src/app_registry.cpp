@@ -27,7 +27,7 @@ namespace {
 const AppInfo kApps[] = {
     {XAPP_FILE,     "fmanager", "/apps/system/fmanager.elf",  "文件资源管理器", "folder",     800, 450},
     {XAPP_SETTINGS, "ctrlmenu", "/apps/system/ctrlmenu.elf",  "系统设置",       "settings",   900, 560},
-    {XAPP_TERMINAL, "shell",    "/apps/system/shell.elf",     "终端",           "terminal",   960, 540},
+    {XAPP_TERMINAL, "shell",    "/apps/system/shell.elf",     "终端",           "terminal",   720, 405},
     {XAPP_PROCESS,  "taskmgr",  "/apps/system/taskmgr.elf",   "任务管理器",     "unknowexe",  860, 520},
     {XAPP_ABOUT,    "xjver",    "/apps/system/xjver.elf",     "关于 XJ380",     "xjver",      520, 360},
     {XAPP_TEXTER,   "texter",   "/apps/builtin/texter.elf",   "未命名 - 文本编辑器", "texter", 900, 620},

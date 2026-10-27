@@ -172,26 +172,124 @@ bool hit_max_button(int w, int lx, int ly, bool can_maximize) {
     return lx >= w - 48 && lx < w - 48 + 26 && ly >= 5 && ly < 5 + 18;
 }
 
-// Soft white "fog" behind the title text, so black glyphs stay legible on any
-// theme artwork. Alpha ramps down towards the edges of the strip.
-static void title_fog(Pixmap& sheet, int x0, int x1) {
-    for (int y = 1; y <= 25; ++y) {
-        int vedge = std::min(y - 1, 25 - y);
-        for (int x = x0; x < x1; ++x) {
-            if (x < 0 || x >= sheet.width) continue;
-            int edge = std::min(x - x0, x1 - 1 - x);
-            int a = 150;
-            if (edge < 10) a = a * edge / 10;
-            if (vedge < 4) a = a * vedge / 4;
-            if (a <= 0) continue;
+static int clamp_int(int v, int lo, int hi) {
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
 
-            uint32_t c = sheet.get_pixel(x, y);
-            int sr = c & 0xFF, sg = (c >> 8) & 0xFF, sb = (c >> 16) & 0xFF, sa = (c >> 24) & 0xFF;
-            int r = (255 * a + sr * (255 - a)) / 255;
-            int g = (255 * a + sg * (255 - a)) / 255;
-            int b = (255 * a + sb * (255 - a)) / 255;
-            int oa = a + sa * (255 - a) / 255;
-            sheet.set_pixel(x, y, pack_rgba((uint8_t)r, (uint8_t)g, (uint8_t)b, (uint8_t)std::min(255, oa)));
+// graphics/window/theme.cpp: keep the fixed left/right bands and repeat the
+// centre column instead of resampling the whole texture. This preserves the
+// skyglass highlight/shadow widths as windows grow.
+static Pixmap resize_theme_width(const Pixmap& src, int width) {
+    Pixmap dst;
+    if (width <= 0 || src.width <= 0 || src.height <= 0) return dst;
+    dst.allocate(width, src.height, PixelFormat::RGBA8888);
+
+    if (width < src.width) {
+        int shrink = src.width - width;
+        int left = width / 2;
+        for (int y = 0; y < src.height; ++y) {
+            for (int x = 0; x < left; ++x) dst.set_pixel(x, y, src.get_pixel(x, y));
+            for (int x = left; x < width; ++x) dst.set_pixel(x, y, src.get_pixel(x + shrink, y));
+        }
+        return dst;
+    }
+
+    int minus = width - src.width;
+    int left = src.width / 2;
+    int right = src.width - left - 1;
+    for (int y = 0; y < src.height; ++y) {
+        for (int x = 0; x <= left; ++x) dst.set_pixel(x, y, src.get_pixel(x, y));
+        for (int x = left + 1; x <= width - right; ++x) dst.set_pixel(x, y, src.get_pixel(left, y));
+        for (int x = width - right + 1; x < width; ++x) dst.set_pixel(x, y, src.get_pixel(x - minus, y));
+    }
+    return dst;
+}
+
+static Pixmap resize_theme_height(const Pixmap& src, int height) {
+    Pixmap dst;
+    if (height <= 0 || src.width <= 0 || src.height <= 0) return dst;
+    dst.allocate(src.width, height, PixelFormat::RGBA8888);
+
+    if (height < src.height) {
+        int shrink = src.height - height;
+        int top = height / 2;
+        for (int x = 0; x < src.width; ++x) {
+            for (int y = 0; y < top; ++y) dst.set_pixel(x, y, src.get_pixel(x, y));
+            for (int y = top; y < height; ++y) dst.set_pixel(x, y, src.get_pixel(x, y + shrink));
+        }
+        return dst;
+    }
+
+    int minus = height - src.height;
+    int top = src.height / 2;
+    int bottom = src.height - top - 1;
+    for (int x = 0; x < src.width; ++x) {
+        for (int y = 0; y <= top; ++y) dst.set_pixel(x, y, src.get_pixel(x, y));
+        for (int y = top + 1; y <= height - bottom; ++y) dst.set_pixel(x, y, src.get_pixel(x, top));
+        for (int y = height - bottom + 1; y < height; ++y) dst.set_pixel(x, y, src.get_pixel(x, y - minus));
+    }
+    return dst;
+}
+
+static void blend_pixel_with_white(Pixmap& sheet, int x, int y, int alpha) {
+    uint32_t c = sheet.get_pixel(x, y);
+    int sr = c & 0xFF, sg = (c >> 8) & 0xFF, sb = (c >> 16) & 0xFF, sa = (c >> 24) & 0xFF;
+    int r = sr + ((255 - sr) * alpha) / 255;
+    int g = sg + ((255 - sg) * alpha) / 255;
+    int b = sb + ((255 - sb) * alpha) / 255;
+    int a = sa + ((255 - sa) * alpha) / 255;
+    sheet.set_pixel(x, y, pack_rgba((uint8_t)r, (uint8_t)g, (uint8_t)b, (uint8_t)a));
+}
+
+// graphics/window/windowm.cpp: title fog is a smoothstep-edged strip with a
+// centre glow, not a flat alpha ramp.
+static void title_fog(Pixmap& sheet, const char* title, int frame_width, const Font* font,
+                      int tx, int tsize) {
+    if (!title || !*title) return;
+
+    const int title_x = tx;
+    const int title_y = 8;
+    const int pad_x = 8;
+    const int pad_y = 3;
+    const int fog_h = 19;
+    const int feather = 10;
+
+    int title_width = font->measure(title, tsize);
+    if (title_width < 12) title_width = 12;
+
+    int left = title_x - pad_x;
+    int top = title_y - pad_y;
+    int right = title_x + title_width + pad_x;
+    int bottom = top + fog_h;
+    int button_left = frame_width - 78;
+    int max_right = button_left > title_x ? button_left : sheet.width - 1;
+
+    left = clamp_int(left, 0, sheet.width - 1);
+    right = clamp_int(right, left, max_right);
+    top = clamp_int(top, 0, sheet.height - 1);
+    bottom = clamp_int(bottom, top, sheet.height - 1);
+
+    for (int y = top; y <= bottom; ++y) {
+        int dy = y - top;
+        int v_edge = std::min(dy, bottom - y);
+        for (int x = left; x <= right; ++x) {
+            int dx = x - left;
+            int h_edge = std::min(dx, right - x);
+            int edge = std::min(h_edge, v_edge);
+            int edge_alpha = clamp_int(edge * 255 / feather, 0, 255);
+            int t2 = edge_alpha * edge_alpha / 255;
+            int t3 = t2 * edge_alpha / 255;
+            int t4 = t3 * edge_alpha / 255;
+            int t5 = t4 * edge_alpha / 255;
+            edge_alpha = clamp_int(6 * t5 - 15 * t4 + 10 * t3, 0, 255);
+
+            int center = (right - left) / 2;
+            int center_dist = dx > center ? dx - center : center - dx;
+            int glow = 44 - (center_dist * 44) / (center + 1);
+            int alpha = (96 + glow) * edge_alpha / 255;
+            if (alpha > 0) blend_pixel_with_white(sheet, x, y, alpha);
         }
     }
 }
@@ -202,10 +300,10 @@ void draw_sheet_chrome(Pixmap& sheet, const char* title, int w, int h, bool can_
     int sw = w + XWM_PAD_X;
 
     if (t.loaded) {
-        blend_png(sheet, 0, 0, resize_png(t.top, sw, XWM_TITLE_H));
-        blend_png(sheet, 0, h + XWM_TITLE_H, resize_png(t.bottom, sw, XWM_BOTTOM_H));
-        blend_png(sheet, 0, XWM_TITLE_H, resize_png(t.left, XWM_BORDER, h));
-        blend_png(sheet, w + XWM_BORDER, XWM_TITLE_H, resize_png(t.right, XWM_BORDER, h));
+        blend_png(sheet, 0, 0, resize_theme_width(t.top, sw));
+        blend_png(sheet, 0, h + XWM_TITLE_H, resize_theme_width(t.bottom, sw));
+        blend_png(sheet, 0, XWM_TITLE_H, resize_theme_height(t.left, h));
+        blend_png(sheet, w + XWM_BORDER, XWM_TITLE_H, resize_theme_height(t.right, h));
         blend_png(sheet, w - 21, 5, t.close);
         if (can_maximize) {
             blend_png(sheet, w - 48, 5, t.max);
@@ -230,10 +328,8 @@ void draw_sheet_chrome(Pixmap& sheet, const char* title, int w, int h, bool can_
 
     if (!font) font = default_font();
     const int tx = 12, tsize = 11;
-    int text_w = title ? font->measure(title, tsize) : 0;
-    if (text_w > 0) {
-        int fog_x1 = std::min(tx + text_w + 8, w - 80);
-        if (fog_x1 > tx - 6) title_fog(sheet, tx - 6, fog_x1);
+    if (title && *title) {
+        title_fog(sheet, title, w, font, tx, tsize);
         font->render_text(sheet, tx, 4, title, colors::BLACK(), tsize);
     }
 }

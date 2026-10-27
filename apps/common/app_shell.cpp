@@ -22,7 +22,7 @@ namespace {
 const AppContent kContent[] = {
     {XAPP_FILE,     filemanager_draw, filemanager_key, filemanager_click},
     {XAPP_SETTINGS, settings_draw,    settings_key,    settings_click},
-    {XAPP_TERMINAL, terminal_draw,    terminal_key,    nullptr},
+    {XAPP_TERMINAL, terminal_draw,    terminal_key,    terminal_click},
     {XAPP_TEXTER,   texter_draw,      texter_key,      texter_click},
 };
 
@@ -162,8 +162,11 @@ int run_standalone(int app, int argc, char** argv) {
                             e.height - (framed ? XWM_PAD_Y : 0));
                     break;
                 case EventType::KeyDown:
-                    if (e.key == KEY_ESC) w.close();
+                    // ESC belongs to the hosted app (terminal/vim, editor
+                    // dialogs). Standalone windows close with Ctrl+Shift+Q.
+                    if (e.key == 'q' && (e.mods & 3) == 3) w.close();
                     else if (content->key) content->key(e.key, e.mods);
+                    else if (e.key == KEY_ESC) w.close();
                     break;
                 case EventType::MouseDown: {
                     int cx = e.x - (framed ? XWM_BORDER : 0);
