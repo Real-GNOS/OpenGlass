@@ -136,11 +136,18 @@ endif()
 set(XSK_DIR "" CACHE PATH "libxsk checkout (Real-GNOS/libxsk)")
 if(XSK_DIR)
     add_subdirectory(${XSK_DIR} ${CMAKE_BINARY_DIR}/libxsk)
-    # xjgui.pc must exist for libxsk's "Requires: xjgui" to resolve once installed.
+endif()
+
+# --- installing the toolkit --------------------------------------------------
+# Unconditional on purpose. These rules used to sit inside `if(XSK_DIR)`, so
+# installing libxsk from its own tree (XSK_XJGUI_DIR pointing here) produced
+# /usr/local/lib/libxsk.a and nothing else: no libxjgui.a, no xjgui.pc, and a
+# consumer's `-lxsk` then failed with hundreds of `undefined reference to
+# xjgui::…` that pointed at the wrong repository. Whichever tree is the top
+# level, `cmake --install` puts both archives and both .pc files in place.
+option(XJGUI_INSTALL "Install libxjgui, its headers and xjgui.pc" ON)
+if(XJGUI_INSTALL)
     include(GNUInstallDirs)
-    # A static xjgui archive does not carry its system libraries with it, so the
-    # .pc file has to publish them or a hand-written link line ends up failing on
-    # XShape* from the shape-mask path.
     # A static xjgui archive does not carry its system libraries with it, so the
     # .pc file publishes them; duplicates are collapsed because CMake's X11 lists
     # overlap (Xext appears in both X11_LIBRARIES and X11_Xext_LIB).
