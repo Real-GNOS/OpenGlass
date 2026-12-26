@@ -3,7 +3,8 @@
 CMakeCache.txt
 CMakeFiles/
 cmake_install.cmake
-Makefile
+makefile
+Makefile.in
 font_data.inc
 
 # compiler/linker output
