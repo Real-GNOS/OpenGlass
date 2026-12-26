@@ -46,12 +46,17 @@ int run_standalone(int app, int argc, char** argv);
 const xjgui::Font* load_desktop_font();
 
 // ---- per-application content ---------------------------------------------
-// XJGUI provides four applications: 终端, 文本编辑器, 文件资源管理器 and
-// 系统设置. The remaining XApp ids stay in the registry (they are real XJ380
-// programs and the launcher lists them), but this bundle declines to open them.
+// XJGUI provides five applications: 终端, 文本编辑器, 文件资源管理器, 系统设置
+// and 计算器 (ported from XJ380's user/calc/calc.rs). The remaining XApp ids
+// stay in the registry (they are real XJ380 programs and the launcher lists
+// them), but this bundle declines to open them.
 void terminal_draw(Pixmap& c);
 void terminal_key(int key, int mods);
 void terminal_click(int x, int y, int button);
+
+void calc_draw(Pixmap& c);
+void calc_key(int key, int mods);
+void calc_click(int x, int y, int button);
 
 void texter_draw(Pixmap& c);
 void texter_key(int key, int mods);

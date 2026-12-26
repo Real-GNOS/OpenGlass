@@ -24,6 +24,7 @@ const AppContent kContent[] = {
     {XAPP_SETTINGS, settings_draw,    settings_key,    settings_click},
     {XAPP_TERMINAL, terminal_draw,    terminal_key,    terminal_click},
     {XAPP_TEXTER,   texter_draw,      texter_key,      texter_click},
+    {XAPP_CALC,     calc_draw,        calc_key,        calc_click},
 };
 
 int open_in_desktop(Desktop& d, int app) {
