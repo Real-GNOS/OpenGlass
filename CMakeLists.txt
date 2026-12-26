@@ -45,6 +45,7 @@ add_custom_command(
 
 set(CORE_SRC
     src/draw.cpp
+    src/simd.cpp
     src/font.cpp
     src/font_ttf.cpp
     src/widget.cpp
@@ -76,7 +77,7 @@ target_compile_features(xjgui PUBLIC cxx_std_17)
 
 if(XJGUI_BACKEND STREQUAL "x11")
     find_package(X11 REQUIRED)
-    target_sources(xjgui PRIVATE src/platform/x11/platform_x11.cpp)
+    target_sources(xjgui PRIVATE src/platform/x11/platform_x11.cpp src/platform/x11/wm_x11.cpp)
     target_include_directories(xjgui PRIVATE ${X11_INCLUDE_DIR})
     target_link_libraries(xjgui PUBLIC ${X11_LIBRARIES})
     target_compile_definitions(xjgui PRIVATE XJGUI_BACKEND_X11=1)

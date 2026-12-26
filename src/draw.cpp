@@ -2,6 +2,7 @@
 // Modified by Yinyuan34513. See NOTICE for full attribution.
 
 #include "xjgui/draw.h"
+#include "xjgui/simd.h"
 
 #include <algorithm>
 
@@ -15,8 +16,18 @@ void fill_rect(Pixmap& dst, int x, int y, int w, int h, uint32_t color) {
     int y1 = iclamp(y, 0, dst.height);
     int x2 = iclamp(x + w, 0, dst.width);
     int y2 = iclamp(y + h, 0, dst.height);
-    for (int yy = y1; yy < y2; ++yy)
-        for (int xx = x1; xx < x2; ++xx) dst.set_pixel(xx, yy, color);
+    if (x2 <= x1 || y2 <= y1) return;
+    if (dst.format != PixelFormat::RGBA8888) {
+        for (int yy = y1; yy < y2; ++yy)
+            for (int xx = x1; xx < x2; ++xx) dst.set_pixel(xx, yy, color);
+        return;
+    }
+    // One 32-bit store per pixel: the row is contiguous in RGBA8888.
+    const size_t n = (size_t)(x2 - x1);
+    for (int yy = y1; yy < y2; ++yy) {
+        uint32_t* row = reinterpret_cast<uint32_t*>(dst.row(yy)) + x1;
+        for (size_t i = 0; i < n; ++i) row[i] = color;
+    }
 }
 
 void kfill_rect(Pixmap& dst, int x1, int y1, int x2, int y2, uint32_t color) {
@@ -38,6 +49,14 @@ void blend_rect(Pixmap& dst, int x, int y, int w, int h, uint32_t color) {
     int y1 = iclamp(y, 0, dst.height);
     int x2 = iclamp(x + w, 0, dst.width);
     int y2 = iclamp(y + h, 0, dst.height);
+    if (x2 <= x1 || y2 <= y1) return;
+    if (dst.format == PixelFormat::RGBA8888) {
+        // The hot path: the glass bars, window chrome and hover rows are all
+        // solid-colour blends, and they now run 8 pixels per instruction.
+        for (int yy = y1; yy < y2; ++yy)
+            simd::blend_solid_row(reinterpret_cast<uint32_t*>(dst.row(yy)) + x1, x2 - x1, color);
+        return;
+    }
     for (int yy = y1; yy < y2; ++yy) {
         for (int xx = x1; xx < x2; ++xx) {
             uint32_t d = dst.get_pixel(xx, yy);
