@@ -232,6 +232,19 @@ void adopt(::Window w, int req_x, int req_y) {
     XReparentWindow(g_dpy, w, f->frame, XWM_BORDER, XWM_TITLE_H);
 
     int x = req_x, y = req_y;
+    // `xterm -geometry 80x24+560+120` and friends state where they want to be in
+    // WM_NORMAL_HINTS (XSizeHints.x/y with USPosition/PPosition). Ignoring that is how a client ends up in
+    // the corner you did not ask for, so honour it when it is actually given.
+    if (x == 0 && y == 0) {
+        XSizeHints sh;
+        std::memset(&sh, 0, sizeof(sh));
+        long supplied = 0;
+        if (XGetWMNormalHints(g_dpy, w, &sh, &supplied) &&
+            (sh.flags & (USPosition | PPosition))) {
+            x = sh.x;
+            y = sh.y;
+        }
+    }
     if (x == 0 && y == 0) {  // the client did not ask for a spot: cascade it
         x = 80 + (g_cascade % 7) * 32;
         y = 80 + (g_cascade % 7) * 32;
