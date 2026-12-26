@@ -319,6 +319,41 @@ public:
             // the same connection; they are handled here and never surface as
             // GUI events, because the shell cannot draw them.
             if (x11wm::handle(s->dpy, ev)) continue;
+            // Events for windows that are not ours: the WM's own frames and the
+            // override-redirect cursor overlay share this connection and this
+            // queue. The overlay is resized to the arrow bitmap's size (10x21),
+            // and its ConfigureNotify used to arrive here and be mistaken for a
+            // request to shrink the *desktop* to 10x21 — after which the core's
+            // Pixmap no longer matched the screen, present() uploaded a 10x21
+            // corner, and every later frame appeared frozen. Filter by window id
+            // before the switch, so only our own window speaks for us.
+            switch (ev.type) {
+                case KeyPress:
+                case KeyRelease:
+                    if (ev.xkey.window != s->win) continue;
+                    break;
+                case ButtonPress:
+                case ButtonRelease:
+                    if (ev.xbutton.window != s->win) continue;
+                    break;
+                case MotionNotify:
+                    if (ev.xmotion.window != s->win) continue;
+                    break;
+                case Expose:
+                    if (ev.xexpose.window != s->win) continue;
+                    break;
+                case ConfigureNotify:
+                    if (ev.xconfigure.window != s->win) continue;
+                    break;
+                case DestroyNotify:
+                    if (ev.xdestroywindow.window != s->win) continue;
+                    break;
+                case ClientMessage:
+                    if (ev.xclient.window != s->win) continue;
+                    break;
+                default:
+                    break;
+            }
             switch (ev.type) {
                 case KeyPress:
                     e.type = EventType::KeyDown;
@@ -331,6 +366,9 @@ public:
                     e.mods = mods_from_state(ev.xkey.state);
                     return true;
                 case ButtonPress:
+                    if (getenv("XJGUI_EVENT_LOG"))
+                        fprintf(stderr, "ev: button %d at %d,%d win=0x%lx\n", ev.xbutton.button,
+                                ev.xbutton.x, ev.xbutton.y, (unsigned long)ev.xbutton.window);
                     e.type = EventType::MouseDown;
                     e.button = ev.xbutton.button - 1;
                     e.x = ev.xbutton.x;
