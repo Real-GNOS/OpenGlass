@@ -168,6 +168,7 @@ int main(int argc, char** argv) {
     const char* png_path = nullptr, *root_dir = nullptr, *cfg_path = nullptr;
     bool bare = false, with_dock = false, open_menu = false;
     bool dump_config = false, write_config = false, diagnose = false;
+    const char* open_app = nullptr;  // --open NAME: start one app on boot
 
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--size") == 0 && i + 1 < argc) {
@@ -183,6 +184,8 @@ int main(int argc, char** argv) {
             png_path = argv[++i];
         } else if (std::strcmp(argv[i], "--dock") == 0) {
             with_dock = true;
+        } else if (std::strcmp(argv[i], "--open") == 0 && i + 1 < argc) {
+            open_app = argv[++i];
         } else if (std::strcmp(argv[i], "--menu") == 0) {
             open_menu = true;
         } else if (std::strcmp(argv[i], "--bare") == 0) {
@@ -205,7 +208,9 @@ int main(int argc, char** argv) {
                 "  --config FILE   read FILE instead of ~/.config/openglass/og.json\n"
                 "  --dump-config   print the resolved configuration and exit\n"
                 "  --write-config  write the annotated og.json sample and exit\n"
-                "  --diagnose      explain who is supposed to draw the panel, and why\n");
+                "  --diagnose      explain who is supposed to draw the panel, and why\n"
+                "  --open NAME     also open one application on start-up (file, settings,\n"
+                "                  terminal, process, about, texter, calc, ...)\n");
             return 0;
         }
     }
@@ -228,6 +233,19 @@ int main(int argc, char** argv) {
         std::printf("%s", config_dump_json().c_str());
         return 0;
     }
+
+    // --open NAME: the same opener the start menu uses, so a hosted window can be
+    // inspected without driving the UI by hand.
+    auto open_named = [&](Desktop& d) {
+        if (!open_app) return;
+        int app = xapp_for_exe(open_app);
+        if (app < 0) {
+            std::printf("xdesktopcore: --open %s: no such application\n", open_app);
+            return;
+        }
+        if (xapp_open(d, app) < 0)
+            std::printf("xdesktopcore: --open %s: the application bundle declined\n", open_app);
+    };
 
     const Font* font = xjapp::load_desktop_font();
     if (!font) font = default_font();
@@ -309,6 +327,7 @@ int main(int argc, char** argv) {
         desk.set_dock_builtin(with_dock);
         // The screenshot must include the session's two core applications.
         if (!bare && og.startup.core_apps) open_core_apps(desk);
+        open_named(desk);
         if (open_menu) desk.open_start_menu();
         const Pixmap& s = desk.snapshot(620, 360, CursorShape::Arrow);
         if (!write_png(png_path, s)) {
@@ -354,6 +373,7 @@ int main(int argc, char** argv) {
     ::signal(SIGCHLD, SIG_IGN);
 
     if (!bare && og.startup.core_apps) open_core_apps(desk);
+    open_named(desk);
     if (open_menu) desk.open_start_menu();
     // Launch the dock panel as a separate window on top of the desktop.
     // `with_dock` means the core draws the dock itself (--dock flag), so the

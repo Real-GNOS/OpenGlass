@@ -339,6 +339,7 @@ void Desktop::bring_to_front(int id) {
 
 void Desktop::close_window(int id) {
     int idx = index_of(id);
+    if (getenv("XJGUI_WM_LOG")) fprintf(stderr, "close_window(%d) idx=%d n=%zu\n", id, idx, wins_.size());
     if (idx < 0) return;
     wins_.erase(wins_.begin() + idx);
     if (focus_ == id) focus_ = wins_.empty() ? -1 : wins_.back().id;
@@ -1189,6 +1190,19 @@ void Desktop::handle_click(int mx, int my, int button) {
     }
 
     int id = window_at(mx, my);
+    if (getenv("XJGUI_EVENT_LOG")) {
+        fprintf(stderr, "click %d,%d -> window %d", mx, my, id);
+        if (id >= 0)
+            for (auto& w : wins_)
+                if (w.id == id)
+                    fprintf(stderr, " (rect %d,%d %dx%d sheet %dx%d)", w.x, w.y, w.w, w.h,
+                            w.sheet_w(), w.sheet_h());
+        fprintf(stderr, " | stack:");
+        for (auto& w : wins_)
+            fprintf(stderr, " [id=%d \"%s\" %d,%d %dx%d]", w.id, w.title.c_str(), w.x, w.y, w.w,
+                    w.h);
+        fprintf(stderr, "\n");
+    }
     if (id < 0) {
         if (panel_mode_) return;
         for (auto& ic : icons_) {

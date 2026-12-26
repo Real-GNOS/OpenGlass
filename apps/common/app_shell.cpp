@@ -6,7 +6,10 @@
 
 #include "xjgui_app.h"
 #include "paint.h"
+#include "xjgui/image.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -19,12 +22,19 @@ using namespace xjgui;
 // --------------------------------------------------------------------------
 namespace {
 
+// Hosted-vs-standalone bookkeeping for xapp_close(): the desktop pointer is set
+// while the shell owns the windows, the flag is what the standalone loop reads.
+Desktop* g_host = nullptr;
+int g_win_for_app[XAPP_COUNT] = {-1, -1, -1, -1, -1, -1, -1, -1, -1};
+bool g_standalone_quit = false;
+
 const AppContent kContent[] = {
     {XAPP_FILE,     filemanager_draw, filemanager_key, filemanager_click},
     {XAPP_SETTINGS, settings_draw,    settings_key,    settings_click},
     {XAPP_TERMINAL, terminal_draw,    terminal_key,    terminal_click},
     {XAPP_TEXTER,   texter_draw,      texter_key,      texter_click},
     {XAPP_CALC,     calc_draw,        calc_key,        calc_click},
+    {XAPP_ABOUT,    about_draw,       about_key,       about_click},
 };
 
 int open_in_desktop(Desktop& d, int app) {
@@ -46,6 +56,10 @@ int open_in_desktop(Desktop& d, int app) {
 
     int id = d.add_window(info->title, x, y, w, h, info->icon, content->draw, content->key);
     if (content->click) d.set_window_click(id, content->click);
+    if (app >= 0 && app < XAPP_COUNT) {
+        g_host = &d;
+        g_win_for_app[app] = id;
+    }
     return id;
 }
 
@@ -58,6 +72,19 @@ const AppContent* content_for(int app) {
 }
 
 void register_apps() { xapp_set_opener(&open_in_desktop); }
+
+void xapp_close(int app) {
+    if (getenv("XJGUI_WM_LOG"))
+        std::fprintf(stderr, "xapp_close(%d) host=%p win=%d\n", app, (void*)g_host,
+                     (app >= 0 && app < XAPP_COUNT) ? g_win_for_app[app] : -99);
+    if (app < 0 || app >= XAPP_COUNT) return;
+    if (g_host) {
+        if (g_win_for_app[app] >= 0) g_host->close_window(g_win_for_app[app]);
+        g_win_for_app[app] = -1;
+        return;
+    }
+    g_standalone_quit = true;
+}
 
 // --------------------------------------------------------------------------
 // Fonts
@@ -76,6 +103,20 @@ const Font* load_desktop_font() {
 // --------------------------------------------------------------------------
 // Shared paint helper
 // --------------------------------------------------------------------------
+void draw_authored(Pixmap& dst, int aw, int ah, void (*paint)(Pixmap&)) {
+    if (dst.width == aw && dst.height == ah) {
+        paint(dst);
+        return;
+    }
+    Pixmap canvas;
+    canvas.allocate(aw, ah, PixelFormat::RGBA8888);
+    paint(canvas);
+    Pixmap fitted = resize_png(canvas, dst.width, dst.height);
+    if (fitted.width != dst.width || fitted.height != dst.height) return;
+    for (int y = 0; y < dst.height; ++y)
+        std::memcpy(dst.row(y), fitted.row(y), (size_t)dst.width * 4);
+}
+
 void tx_clip(Pixmap& c, int x, int y, const char* s, uint32_t col, int size, int max_w) {
     if (!s || !*s) return;
     if (tw(s, size) <= max_w) {
@@ -120,6 +161,8 @@ int run_standalone(int app, int argc, char** argv) {
         if (std::strcmp(argv[i], "--frame") == 0) framed = true;
 
     load_desktop_font();
+    g_host = nullptr;          // standalone: xapp_close() must exit the loop
+    g_standalone_quit = false;
 
     // Content size, scaled from the authored 1280x768 baseline to this display.
     int cw = info->w, ch = info->h;
@@ -186,6 +229,7 @@ int run_standalone(int app, int argc, char** argv) {
                     break;
             }
         }
+        if (g_standalone_quit) w.close();
         if (!w.running()) return;
 
         // Idle apps must not repaint. Content is static between input events, so

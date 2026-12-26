@@ -35,6 +35,13 @@ inline void outline(Pixmap& c, int x1, int y1, int x2, int y2, uint32_t col) {
 // Draw `s` clipped to `max_w` pixels, appending an ellipsis when it overflows.
 void tx_clip(Pixmap& c, int x, int y, const char* s, uint32_t col, int size, int max_w);
 
+// Render a layout authored for (aw, ah) into a content rectangle of any size.
+// The desktop scales window sizes from its 1280x768 baseline, so a ported
+// fixed-pixel UI would otherwise be clipped or squashed; the finished canvas is
+// resampled uniformly instead. Map clicks back with the same ratio the caller
+// used (see the apps that remember their last painted size).
+void draw_authored(Pixmap& dst, int aw, int ah, void (*paint)(Pixmap&));
+
 // The kernel's vertical scroll bar widget (graphics/components/scroll_bar.cpp):
 // 0xe7eef6ff track, 0x9eafc5ff border, 0xb8c7d9ff thumb, thumb inset 2px.
 void scrollbar_v(Pixmap& c, int x1, int y1, int x2, int y2, int thumb_y1, int thumb_y2);

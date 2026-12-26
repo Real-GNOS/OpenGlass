@@ -35,6 +35,11 @@ const AppContent* content_for(int app);
 // Install this bundle as the desktop's application opener.
 void register_apps();
 
+// Close the window that currently hosts `app` — the About box's 确定 button.
+// Hosted by the desktop: the shell closes that window. Running standalone: the
+// single-window loop exits. A no-op when the app is not open.
+void xapp_close(int app);
+
 // Standalone runner used by apps/<name>/main.cpp. Opens `app` in its own
 // top-level window. Pass --frame to paint the XJ380 window chrome inside the
 // window (useful when the host window manager is undecorated).
@@ -46,13 +51,17 @@ int run_standalone(int app, int argc, char** argv);
 const xjgui::Font* load_desktop_font();
 
 // ---- per-application content ---------------------------------------------
-// XJGUI provides five applications: 终端, 文本编辑器, 文件资源管理器, 系统设置
-// and 计算器 (ported from XJ380's user/calc/calc.rs). The remaining XApp ids
+// XJGUI provides six applications: 终端, 文本编辑器, 文件资源管理器, 系统设置,
+// 计算器 (user/calc/calc.rs) and 关于 XJ380 (user/xjver/xjver.rs). The remaining XApp ids
 // stay in the registry (they are real XJ380 programs and the launcher lists
 // them), but this bundle declines to open them.
 void terminal_draw(Pixmap& c);
 void terminal_key(int key, int mods);
 void terminal_click(int x, int y, int button);
+
+void about_draw(Pixmap& c);
+void about_key(int key, int mods);
+void about_click(int x, int y, int button);
 
 void calc_draw(Pixmap& c);
 void calc_key(int key, int mods);
