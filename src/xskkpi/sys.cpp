@@ -175,15 +175,15 @@ uint64_t sys_call(uint64_t n, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t, u
             return used;
         }
         case XAPI_POWER_ACTION:
-        case XAPI_SEND_APP_MSG:
         case XAPI_USER_OOBE_REQUIRED:
         case XAPI_USER_LIST:
         case XAPI_USER_LOGIN:
         case XAPI_USER_CREATE_FIRST:
         case XAPI_SET_ICON:
-            // Users, notifications and power state are the *desktop's* business
-            // in XJ380, not the kernel's; a Linux port gets them from the shell
-            // it is running under. Answering honestly beats pretending.
+            // Users and power state are the *desktop's* business in XJ380, not
+            // the kernel's; a Linux port gets them from the shell it runs under.
+            // Notifications are handled in notify.cpp instead - those map onto
+            // a service Linux already has.
             return fail(ENOSYS);
         default: return enosys();
     }

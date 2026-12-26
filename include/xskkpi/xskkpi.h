@@ -162,6 +162,31 @@ typedef struct {
     uint64_t user_type;
 } xapi_type_UserInfo;
 
+// P3.6.2 notifications, exactly as XJ380 declares them: the request is a plain
+// struct of pointers, and the icon is either a builtin enum or a file path.
+typedef enum {
+    XNOTIFY_ICON_NONE = 0,
+    XNOTIFY_ICON_INFO = 1,
+    XNOTIFY_ICON_SUCCESS = 2,
+    XNOTIFY_ICON_WARNING = 3,
+    XNOTIFY_ICON_ERROR = 4,
+    XNOTIFY_ICON_APP = 5
+} XNotifyBuiltinIcon;
+
+typedef struct {
+    uint64_t key;
+    char* title;
+    char* text;
+    uint64_t builtin_icon;
+    char* icon_path;
+    char* action0_text;
+    uint64_t action0_id;
+    char* action1_text;
+    uint64_t action1_id;
+} XApiNotificationRequest;
+
+typedef void (*XApiNotifyPrcor)(uint64_t notification_id, uint64_t action_id);
+
 }  // extern "C"
 
 // ---------------------------------------------------------------------------
@@ -282,6 +307,10 @@ enum Number : uint64_t {
     XAPI_GET_SYSTEM_STATS = 7472,
     XAPI_CAPTURE_SCREEN = 7473,
 
+    // P3.6.2 notifications (delivered through the desktop's own notifier)
+    XAPI_NOTIFY_SEND = 7465,
+    XAPI_NOTIFY_SET_PROCOR = 7466,
+
     // P4.x memory
     XAPI_MALLOC = 7441,
     XAPI_FREE = 7442,
@@ -381,6 +410,17 @@ uint64_t xapi_GetCpuModel(char* str);
 uint64_t xapi_GetMemorySize(void);
 uint64_t xapi_GetSystemStats(XapiSystemStats* out);
 void xapi_Broken(char* info);
+
+// --- notifications ---------------------------------------------------------
+//
+// XJ380 hands these to its own notification daemon. On Linux the honest
+// equivalent is the desktop's notification service, reached through a program
+// that effectively every distribution already ships: notify-send(1) from
+// libnotify, or gdbus(1) talking to org.freedesktop.Notifications when
+// libnotify is absent. Actions come back through XApiNotifyPrcor.
+uint64_t xapi_SendNotification(const XApiNotificationRequest* req);
+uint64_t xapi_SetNotifyPrcor(XApiNotifyPrcor func);
+void xapi_SendAppMessage(char* title, char* text);
 
 // windows
 void xapi_CreateWindow(HDLE* handle, XWINDOW* xwin);

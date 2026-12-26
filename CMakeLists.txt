@@ -114,18 +114,50 @@ endif()
 # XSKKPI: the XJ380 API compatibility layer (xapi_* -> Linux syscalls + XJGUI).
 option(XJGUI_BUILD_XSKKPI "Build the XSKKPI XJ380 API compatibility layer" ON)
 if(XJGUI_BUILD_XSKKPI)
+    # The library is libxsk: an application links -lxsk and gets the whole XJ380
+    # API - enter_syscall's replacement, every xapi_* entry point, and headers
+    # that keep their original names - without touching its source.
     add_library(xskkpi STATIC
         src/xskkpi/xskkpi.cpp
         src/xskkpi/console.cpp
         src/xskkpi/fs.cpp
         src/xskkpi/proc.cpp
         src/xskkpi/sys.cpp
+        src/xskkpi/notify.cpp
         src/xskkpi/gui.cpp
         src/xskkpi/xapi_c.cpp)
+    set_target_properties(xskkpi PROPERTIES OUTPUT_NAME xsk)
+    add_library(xsk ALIAS xskkpi)
     target_link_libraries(xskkpi PUBLIC xjgui)
     target_include_directories(xskkpi PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/xsk>
+        $<INSTALL_INTERFACE:include>
+        $<INSTALL_INTERFACE:include/xsk>)
     target_compile_features(xskkpi PUBLIC cxx_std_17)
+
+    include(GNUInstallDirs)
+    # libxjgui is static-only, so the window-system libraries it needs are not
+    # "private": a consumer linking -lxjgui must link them too, and expecting
+    # every consumer to know that is how pkg-config files become lies.
+    set(XJGUI_PC_X11_LIBS "")
+    if(XJGUI_BACKEND STREQUAL "x11")
+        foreach(lib ${X11_LIBRARIES})
+            string(APPEND XJGUI_PC_X11_LIBS " ${lib}")
+        endforeach()
+    endif()
+
+    # xjgui.pc exists so that xsk.pc's "Requires: xjgui" resolves for consumers.
+    configure_file(cmake/xjgui.pc.in ${CMAKE_CURRENT_BINARY_DIR}/xjgui.pc @ONLY)
+    install(TARGETS xjgui ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    install(DIRECTORY include/xjgui DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/xjgui.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    install(TARGETS xskkpi ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    install(DIRECTORY include/xskkpi include/xsk DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    configure_file(cmake/xsk.pc.in ${CMAKE_CURRENT_BINARY_DIR}/xsk.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/xsk.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 endif()
 
 # The desktop environment, the dock and the applications.

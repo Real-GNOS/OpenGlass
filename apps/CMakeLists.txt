@@ -41,5 +41,5 @@ xjgui_app(xdesktop-about    about/main.cpp)
 # written against the XJ380 xapi_* API and never touches an XJGUI header.
 if(TARGET xskkpi)
     add_executable(xskkpi-demo xskkpi-demo/main.cpp)
-    target_link_libraries(xskkpi-demo PRIVATE xskkpi)
+    target_link_libraries(xskkpi-demo PRIVATE xskkpi)   # -lxsk
 endif()

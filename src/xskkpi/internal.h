@@ -21,6 +21,10 @@ uint64_t proc_call(uint64_t n, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a
                    uint64_t a6);
 uint64_t sys_call(uint64_t n, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5,
                   uint64_t a6);
+uint64_t notify_call(uint64_t n, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5,
+                     uint64_t a6);
+// Drains queued notification action clicks and calls XApiNotifyPrcor.
+void notify_pump();
 uint64_t gui_call(uint64_t n, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5,
                   uint64_t a6);
 

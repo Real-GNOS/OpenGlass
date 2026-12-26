@@ -375,6 +375,9 @@ uint64_t gui_call(uint64_t n, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4
 }
 
 int pump() {
+    // Notification action clicks are delivered the same way window messages are:
+    // while the application is inside pump().
+    notify_pump();
     int delivered = 0;
     for (auto& kv : registry()) {
         WindowState* st = kv.second;

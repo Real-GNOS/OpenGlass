@@ -17,6 +17,7 @@ namespace {
 HDLE g_win = nullptr;
 int g_clicks = 0;
 int g_ticks = 0;
+uint64_t g_notify = 0;
 XAPIT_DirNode* g_entries = nullptr;
 int32_t g_entry_count = 0;
 
@@ -53,25 +54,30 @@ void draw() {
                   (unsigned long long)xapi_GetTime());
     xapi_DrawText(g_win, 14, 98, buf, 10, kDim);
 
+    if (g_notify) {
+        std::snprintf(buf, sizeof(buf), "notify #%llu sent", (unsigned long long)g_notify);
+        xapi_DrawText(g_win, 78, 112, buf, 10, kDim);
+    }
+
     // a live counter: the clock is the only thing that changes
     std::snprintf(buf, sizeof(buf), "%02d", g_ticks);
-    xapi_DrawRect(g_win, 14, 118, 60, 146, 0xF2F6FB, true);
-    xapi_DrawRect(g_win, 14, 118, 60, 146, kAccent, false);
-    xapi_DrawText(g_win, 26, 122, buf, 14, kAccent);
+    xapi_DrawRect(g_win, 14, 132, 60, 160, 0xF2F6FB, true);
+    xapi_DrawRect(g_win, 14, 132, 60, 160, kAccent, false);
+    xapi_DrawText(g_win, 26, 136, buf, 14, kAccent);
 
     // click counter (proves messages arrive through MsgPrcor)
     std::snprintf(buf, sizeof(buf), "clicks %d", g_clicks);
-    xapi_DrawText(g_win, 74, 122, buf, 12, kInk);
-    xapi_DrawText(g_win, 74, 140, (char*)"click anywhere / type a key", 10, kDim);
+    xapi_DrawText(g_win, 74, 136, buf, 12, kInk);
+    xapi_DrawText(g_win, 74, 154, (char*)"click / type a key / q to quit", 10, kDim);
 
     // /proc listing: file API translated onto getdents64
-    xapi_DrawRect(g_win, 14, 158, 446, 158, kLine, true);
-    xapi_DrawText(g_win, 14, 164, (char*)"/proc", 10, kDim);
+    xapi_DrawRect(g_win, 14, 174, 446, 174, kLine, true);
+    xapi_DrawText(g_win, 14, 180, (char*)"/proc", 10, kDim);
     int shown = 0;
-    for (int32_t i = 0; i < g_entry_count && shown < 6; ++i) {
+    for (int32_t i = 0; i < g_entry_count && shown < 5; ++i) {
         std::snprintf(buf, sizeof(buf), "%s%s", g_entries[i].filename,
                       g_entries[i].filetype == 1 ? "/" : "");
-        xapi_DrawText(g_win, 24, 182 + shown * 16, buf, 10, kInk);
+        xapi_DrawText(g_win, 24, 198 + shown * 17, buf, 10, kInk);
         ++shown;
     }
 
@@ -121,6 +127,27 @@ int main(int argc, char** argv) {
     }
     xapi_SetMsgProc(g_win, on_message);
     xapi_SearchFile((char*)"/proc", &g_entry_count, &g_entries);
+
+    // A notification through the desktop's own notifier. Actions come back as
+    // XApiNotifyPrcor calls, delivered by pump() inside xapi_Sleep() - the same
+    // path window messages take.
+    xapi_SetNotifyPrcor([](uint64_t id, uint64_t action) {
+        std::printf("xskkpi-demo: action %llu on notification %llu\n", (unsigned long long)action,
+                    (unsigned long long)id);
+        std::fflush(stdout);
+        ++g_clicks;
+    });
+    XApiNotificationRequest note{};
+    note.key = 1;
+    note.title = (char*)"XSKKPI";
+    note.text = (char*)"xapi_* ran on Linux syscalls; this is the desktop notifier";
+    note.builtin_icon = XNOTIFY_ICON_INFO;
+    note.action0_text = (char*)"OK";
+    note.action0_id = 7;
+    note.action1_text = (char*)"Show";
+    note.action1_id = 8;
+    g_notify = xapi_SendNotification(&note);
+
     draw();
 
     while (g_win) {

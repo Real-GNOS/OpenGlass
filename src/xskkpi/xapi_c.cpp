@@ -130,6 +130,20 @@ uint64_t xapi_GetSystemStats(XapiSystemStats* out) {
 
 void xapi_Broken(char* info) { enter_syscall(XAPI_BROKEN, (uint64_t)info, 0, 0, 0, 0, 0); }
 
+void xapi_SendAppMessage(char* title, char* text) {
+    enter_syscall(XAPI_SEND_APP_MSG, (uint64_t)title, (uint64_t)text, 0, 0, 0, 0);
+}
+
+// --- notifications ---------------------------------------------------------
+
+uint64_t xapi_SendNotification(const XApiNotificationRequest* req) {
+    return enter_syscall(XAPI_NOTIFY_SEND, (uint64_t)req, 0, 0, 0, 0, 0);
+}
+
+uint64_t xapi_SetNotifyPrcor(XApiNotifyPrcor func) {
+    return enter_syscall(XAPI_NOTIFY_SET_PROCOR, (uint64_t)func, 0, 0, 0, 0, 0);
+}
+
 // --- windows --------------------------------------------------------------
 
 void xapi_CreateWindow(HDLE* handle, XWINDOW* xwin) {

@@ -106,6 +106,8 @@ uint64_t dispatch(uint64_t n, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4
     if (r != detail::enosys()) return r;
     r = detail::sys_call(n, a1, a2, a3, a4, a5, a6);
     if (r != detail::enosys()) return r;
+    r = detail::notify_call(n, a1, a2, a3, a4, a5, a6);
+    if (r != detail::enosys()) return r;
     r = detail::gui_call(n, a1, a2, a3, a4, a5, a6);
     if (r != detail::enosys()) return r;
     return detail::enosys();
@@ -147,6 +149,8 @@ const char* number_name(uint64_t n) {
         case XAPI_POWER_ACTION: return "XAPI_POWER_ACTION";
         case XAPI_BROKEN: return "XAPI_BROKEN";
         case XAPI_SEND_APP_MSG: return "XAPI_SEND_APP_MSG";
+        case XAPI_NOTIFY_SEND: return "XAPI_NOTIFY_SEND";
+        case XAPI_NOTIFY_SET_PROCOR: return "XAPI_NOTIFY_SET_PROCOR";
         case XAPI_SLEEP: return "XAPI_SLEEP";
         case XAPI_RUN: return "XAPI_RUN";
         case XAPI_RUN_ARGS: return "XAPI_RUN_ARGS";

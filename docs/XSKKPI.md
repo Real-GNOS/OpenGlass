@@ -8,7 +8,7 @@ not a re-port of each app's drawing code: it implements the ABI they already cal
     XJ380 app  (calc / xjver / picturer / taskmgr …)
         │  xapi_CreateWindow(), xapi_DrawRect(), xapi_ReadFile() …
         ▼
-    libxskkpi.a
+    libxsk.a
         │  enter_syscall(n, a1..a6)      ← the only symbol replaced
         ├─ n in 7381..7523 ──► XAPI handler ──► Linux syscall + XJGUI
         └─ any other n     ──► syscall(n, …) forwarded verbatim to Linux
@@ -38,20 +38,47 @@ Requests with no honest Linux counterpart (power actions, the installer, IME, sc
 capture, dialogs owned by a desktop shell) return **`-ENOSYS`** and are counted, so
 the gap list is measurable rather than hidden.
 
-## 2. Building and linking
+## 2. Building and linking: one line, no source changes
 
 ```sh
 cmake -S . -B build -DXJGUI_BACKEND=x11 -DXJGUI_BUILD_XSKKPI=ON
 make -C build -j8
 ```
 
-Produces `libxskkpi.a`, `build/apps/xskkpi-demo`, `build/tests/xskkpi_selftest`.
+The artefact is **`libxsk.a`** (CMake target `xsk`; `xskkpi` is kept as an alias),
+plus `build/apps/xskkpi-demo` and `build/tests/{xskkpi_selftest,xsk_header_compat}`.
+
+An application links `-lxsk` and is done:
+
+```cmake
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(XSK REQUIRED xsk)
+target_link_libraries(myapp PRIVATE ${XSK_LIBRARIES})
+target_include_directories(myapp PRIVATE ${XSK_INCLUDE_DIRS})
+```
+
+`xsk.pc` carries `Cflags: -I…/include/xsk -I…/include` and `Libs: -lxsk`, so
+`-lxsk` alone brings in everything the program expects:
+
+| What the app writes | Where it resolves |
+|---|---|
+| `#include "libsys.h"` | `include/xsk/libsys.h` → the whole API + `WSTR`, `UINT64` |
+| `#include "xguiapi.h"` | `include/xsk/xguiapi.h` |
+| `#include "xwindow_control.h"`, `"xanimation.h"` | same directory, original names |
+| `xapi_CreateWindow`, `xapi_DrawRect`, `xapi_ReadFile`, … | 55 `xapi_*` functions in `libxsk.a` |
+| `enter_syscall(n, …)` | replaced symbol: XAPI range → XSKKPI, else → Linux |
+
+`tests/xsk_header_compat.cpp` is exactly that proof: it includes only
+`libsys.h` + `xguiapi.h` + `xwindow_control.h`, creates a window, draws, sends a
+notification and prints the kernel string — a file that would compile unchanged in
+an XJ380 tree.
 
 Linking rules:
 
-* Link `xskkpi` **instead of** XJ380's `user/xapi` — never both. `xapi_*` and
+* Link `xsk` **instead of** XJ380's `user/xapi` — never both. `xapi_*` and
   `enter_syscall` would be defined twice.
-* `libxskkpi.a` depends on `xjgui` (PUBLIC), so `target_link_libraries(app PRIVATE
+* Nothing else is needed: no `-lpthread`, no `-lX11` (that comes through `xjgui`).
+* `libxsk.a` depends on `xjgui` (PUBLIC), so `target_link_libraries(app PRIVATE
   xskkpi)` is enough; the include path `include/` comes with it.
 * An XJ380 app keeps its own `#include`s (`libsys.h`, `xguiapi.h`) — only the `.cpp`
   files of `user/xapi` are dropped from the build.
@@ -90,6 +117,23 @@ Nothing in the source. What has to change is the **runtime contract**:
 `KILL_PROCESS` = `kill(pid, SIGTERM)`; `SLEEP` = `nanosleep` + `pump()`;
 `GET_TASK_LIST` reads `/proc` — `comm` for the name, `stat` fields 2… for state and
 `utime+stime`, `rss × 4096` for RSS, `status` for `PPid`.
+
+### Notifications (`notify.cpp`) — through the notifier Linux already has
+`XAPI_NOTIFY_SEND`, `XAPI_SET_NOTIFY_PROCOR`, `XAPI_SEND_APP_MSG`.
+The request is handed to **`notify-send`** (libnotify), which is preinstalled on
+essentially every distribution; if libnotify is absent, **`gdbus`** calls
+`org.freedesktop.Notifications.Notify` directly (glib is a harder dependency of
+X11 desktops than libnotify). Neither present ⇒ `-ENOSYS` and a counted gap, which
+is the honest answer on a box with no notification service.
+
+* Builtin icons map to freedesktop names (`dialog-information`, `dialog-warning`,
+  `dialog-error`, …); `icon_path` wins when set.
+* `action0_text`/`action1_text` become `-A a0=…` / `-A a1=…`. A supervisor child
+  reads notify-send's stdout, and every click is queued and delivered as
+  `XApiNotifyPrcor(notification_id, action_id)` from `pump()` — i.e. inside
+  `xapi_Sleep()`, the same place window messages arrive.
+* Delivery needs a session bus and a notification daemon, which a bare Xvfb has
+  neither of; the code path is verified, the daemon is the environment's job.
 
 ### Machine and identity (`sys.cpp`)
 `GET_VERSION` → `"XJGUI 1.0 (XSKKPI) Linux <release>"`, `GET_TIME` (monotonic ms),
@@ -135,7 +179,7 @@ All of these return `-ENOSYS` and increment `stats().unsupported`:
 | Animations | `7487..7490` |
 | Image formats | `DRAW_BMP/PNG/SVG/FA`, `DRAW_PICTURE`, `GET_PIC_SIZE`, `LOAD_PICTURE` |
 | Screen capture | `CAPTURE_SCREEN 7473` |
-| Inbox / notifications | `PUT_TEXT_INBOX`, `NOTIFY_*` |
+| App inbox | `PUT_TEXT_INBOX`, `GET_TEXT_INBOX`, `DEL_TEXT_INBOX` |
 | Rights & permissions | `LIFT/GET/REQUEST_PERMISSIONS`, `SPAWN_INHERITED`, `QUERY/REQUEST_FILE_ACCESS`, `REQUEST_SPECIAL_PERMISSION` |
 | Misc | `SET_SECRET`, `WINDOW_CONTROL 7510`, `DRAW_CHECKBOX 7522`, `GET_CHECKBOX 7523` |
 
@@ -155,6 +199,10 @@ The self-test asserts both halves of the demultiplexer: `enter_syscall(39)` equa
 `getpid()` (POSIX path untouched), `close(9999)` yields `-EBADF` (errno survives),
 every file call round-trips through `/tmp`, `/proc` enumeration finds the test
 process, and the two gap calls return exactly `-ENOSYS` with the counters agreeing.
+
+```sh
+./build/tests/xsk_header_compat --headless   # libxsk alone: headers + notify
+```
 
 Set `XSKKPI_TRACE=1` to print each unsupported number once, `XSKKPI_TRACE=2` for
 every call. `xskkpi::stats_dump(FILE*)` prints the audit line the demo prints on exit:

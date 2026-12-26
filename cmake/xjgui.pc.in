@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: xjgui
+Description: XJGUI toolkit (window system used by XSKKPI and the ported apps)
+Version: 1.0.0
+Libs: -L${libdir} -lxjgui@XJGUI_PC_X11_LIBS@
+Cflags: -I${includedir}
