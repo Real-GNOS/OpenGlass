@@ -178,3 +178,16 @@ Any derivative work that incorporates XJGUI's original code must be distributed
 under the Apache License, Version 2.0, and must retain the `LICENSE` and `NOTICE`
 files and the embedded source notices. Bundled fonts remain under the SIL Open
 Font License 1.1 as described above.
+
+## Running XJ380 applications
+
+XJ380's `xapi_*` API is implemented on top of this toolkit by
+[**libxsk**](https://github.com/Real-GNOS/libxsk) — a separate repository, so an
+XJ380 application links `-lxsk` and runs without a source edit. Point the build
+at a checkout:
+
+```sh
+cmake -S . -B build -DXJGUI_BACKEND=x11 -DXSK_DIR=../libxsk
+```
+
+XJGUI itself stays a toolkit: it has no opinion about XJ380's API.

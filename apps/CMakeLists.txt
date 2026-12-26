@@ -37,9 +37,3 @@ xjgui_app(xdesktop-fmanager filemanager/main.cpp)
 xjgui_app(xdesktop-settings settings/main.cpp)
 xjgui_app(xdesktop-calc     calc/main.cpp)
 xjgui_app(xdesktop-about    about/main.cpp)
-# The XSKKPI demo links the compatibility layer instead of the app contract: it is
-# written against the XJ380 xapi_* API and never touches an XJGUI header.
-if(TARGET xskkpi)
-    add_executable(xskkpi-demo xskkpi-demo/main.cpp)
-    target_link_libraries(xskkpi-demo PRIVATE xskkpi)   # -lxsk
-endif()
