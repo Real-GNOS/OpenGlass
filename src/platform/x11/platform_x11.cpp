@@ -10,12 +10,18 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
+#ifdef XJGUI_HAVE_SHAPE
+#include <X11/extensions/shape.h>
+#endif
 #include <unistd.h>
+#include <sys/select.h>
 #include <time.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 namespace xjgui {
 
@@ -28,12 +34,29 @@ struct X11Win {
     int depth = 24;         // 24 (normal) or 32 (ARGB)
     Visual* visual = nullptr;
     bool mapped = false;  // false once the server destroyed the window
+    // A panel that wanted ARGB but had to fall back to a 24-bit window: cut the
+    // fully transparent pixels out with a 1-bit shape mask, or the panel would
+    // paint an opaque full-screen rectangle over the desktop.
+    bool shape = false;
+    bool transparent_wanted = false;  // the caller asked for cfg.transparent
+    ::Pixmap shape_mask = 0;
+    int shape_w = 0, shape_h = 0;
+    GC shape_gc = 0;
 };
 
 // Xlib aborts the process on an unhandled protocol error. Races around window
 // teardown (present() reaching the server after the window is gone) are normal,
-// so downgrade errors to a no-op instead of dying.
-static int x11_error_handler(Display*, XErrorEvent*) { return 0; }
+// so downgrade errors to a no-op instead of dying — but remember the last one,
+// because "the request failed" and "the request did nothing" look identical to
+// a caller that never sees an error.
+static int x11_last_error = 0;
+static unsigned int x11_last_request = 0;
+
+static int x11_error_handler(Display*, XErrorEvent* e) {
+    x11_last_error = e->error_code;
+    x11_last_request = e->request_code;
+    return 0;
+}
 
 class X11Platform : public Platform {
 public:
@@ -54,34 +77,86 @@ public:
         ::Window root = RootWindow(s->dpy, screen);
 
         // For transparent windows (dock panel), find a 32-bit ARGB visual so
-        // alpha=0 pixels show through to the desktop underneath.  Requires a
-        // compositing WM; falls back to opaque if no ARGB visual exists.
+        // alpha=0 pixels show through to the desktop underneath. That needs a
+        // compositing WM *and* a server that will actually create a depth-32
+        // child of a 24-bit root; plenty do not (bare Xorg, Xvfb, Xwayland
+        // without a compositor, some drivers), and XCreateWindow then answers
+        // BadMatch instead of failing loudly. Creating the window "successfully"
+        // in that state is how the dock used to end up as an invisible process:
+        // the panel existed, ran, and had no window — so no top bar, and no
+        // start menu either, because the start button lives on the panel.
+        // So: try ARGB, check the request actually happened, and fall back to an
+        // ordinary opaque window instead of disappearing.
         XVisualInfo vinfo;
-        if (transparent &&
-            XMatchVisualInfo(s->dpy, screen, 32, TrueColor, &vinfo) &&
-            vinfo.depth == 32) {
-            s->depth = 32;
-            s->visual = vinfo.visual;
-        } else {
-            s->depth = 24;
-            s->visual = DefaultVisual(s->dpy, screen);
-        }
+        bool want_argb = transparent &&
+                         XMatchVisualInfo(s->dpy, screen, 32, TrueColor, &vinfo) &&
+                         vinfo.depth == 32;
+        ::Window win = 0;
+        Colormap cmap = 0;
 
         XSetWindowAttributes attr;
         std::memset(&attr, 0, sizeof(attr));
         attr.background_pixel = BlackPixel(s->dpy, screen);
+        // A child whose visual depth differs from its parent's cannot inherit a
+        // border from the parent: X requires both background_pixel and
+        // border_pixel to be given (X protocol, CreateWindow). Leaving
+        // border_pixel out is what made every depth-32 ARGB request fail with
+        // BadMatch — "the server refuses ARGB" was never the real story.
+        attr.border_pixel = 0;
         attr.event_mask = ExposureMask | KeyPressMask | KeyReleaseMask | ButtonPressMask |
                           ButtonReleaseMask | PointerMotionMask | StructureNotifyMask;
-        if (s->depth == 32) {
-            attr.colormap = XCreateColormap(s->dpy, root, s->visual, AllocNone);
-            s->win = XCreateWindow(s->dpy, root, 0, 0, (unsigned)w, (unsigned)h, 0,
-                                   s->depth, InputOutput, s->visual,
-                                   CWBackPixel | CWEventMask | CWColormap, &attr);
-        } else {
-            s->win = XCreateWindow(s->dpy, root, 0, 0, (unsigned)w, (unsigned)h, 0,
-                                   CopyFromParent, InputOutput, CopyFromParent,
-                                   CWBackPixel | CWEventMask, &attr);
+
+        if (want_argb) {
+            cmap = XCreateColormap(s->dpy, root, vinfo.visual, AllocNone);
+            attr.colormap = cmap;
+            x11_last_error = 0;
+            win = XCreateWindow(s->dpy, root, 0, 0, (unsigned)w, (unsigned)h, 0, 32,
+                                InputOutput, vinfo.visual,
+                                CWBackPixel | CWBorderPixel | CWEventMask | CWColormap, &attr);
+            XSync(s->dpy, False);
+            if (x11_last_error) {
+                // Some other reason (no ARGB child on this screen, depth limit):
+                // take the pixels rather than the alpha.
+                if (cmap) XFreeColormap(s->dpy, cmap);
+                cmap = 0;
+                win = 0;
+                x11_last_error = 0;
+            } else {
+                s->depth = 32;
+                s->visual = vinfo.visual;
+            }
         }
+        if (!win) {
+            s->depth = 24;
+            s->visual = DefaultVisual(s->dpy, screen);
+            attr.colormap = 0;
+            win = XCreateWindow(s->dpy, root, 0, 0, (unsigned)w, (unsigned)h, 0,
+                                CopyFromParent, InputOutput, CopyFromParent,
+                                CWBackPixel | CWEventMask, &attr);
+            XSync(s->dpy, False);
+            if (x11_last_error) {
+                // Not even an opaque window: the display is unusable for us.
+                XCloseDisplay(s->dpy);
+                delete s;
+                return nullptr;
+            }
+        }
+        s->win = win;
+        s->transparent_wanted = transparent;
+
+#ifdef XJGUI_HAVE_SHAPE
+        // The panel wanted ARGB but got a 24-bit window (no composite, or the
+        // server refused a depth-32 child of the root). Ask for the Shape
+        // extension: a 1-bit mask of the opaque pixels is what lets the desktop
+        // show through, and it makes the empty area click-through as well.
+        if (transparent && s->depth == 24) {
+            int shape_ev = 0, shape_err = 0;
+            s->shape = XShapeQueryExtension(s->dpy, &shape_ev, &shape_err) != 0;
+            if (!s->shape)
+                std::fprintf(stderr,
+                             "xjgui: no SHAPE extension; the panel will cover the screen\n");
+        }
+#endif
 
         const char* name = title && *title ? title : "XJGUI";
         // XStoreName stores bytes in the host locale (usually Latin-1), which
@@ -163,6 +238,13 @@ public:
         int hh = fb.height < s->h ? fb.height : s->h;
         int pitch = s->img->bytes_per_line / 4;  // 32bpp row length in pixels
         uint32_t* dst = reinterpret_cast<uint32_t*>(s->img->data);
+        // A transparent window that fell back to 24 bits has no alpha channel to
+        // give the panel its translucency, and the drawing code accumulates
+        // straight-alpha "over" on a transparent base, so a 50% white sheet ends
+        // up as mid grey (0x7F7F7F at a=0x7D). Without a compositor the best we
+        // can do is undo that premultiplication by hand, which restores the
+        // intended colour (near-white glass) instead of a dull grey bar.
+        const bool fade = s->depth == 24 && s->transparent_wanted;
         for (int y = 0; y < hh; ++y) {
             const uint8_t* src = fb.row(y);
             uint32_t* drow = dst + (size_t)y * pitch;
@@ -177,6 +259,13 @@ public:
                     drow[x] = ((uint32_t)a << 24) | ((uint32_t)r << 16) |
                               ((uint32_t)g << 8) | b;
                 } else {
+                    if (fade && a && a < 255) {
+                        const int k = 255 / a;
+                        int rr = r * k, gg = g * k, bb = b * k;
+                        r = (uint8_t)(rr > 255 ? 255 : rr);
+                        g = (uint8_t)(gg > 255 ? 255 : gg);
+                        b = (uint8_t)(bb > 255 ? 255 : bb);
+                    }
                     // TrueColor masks are R=0xFF0000,G=0x00FF00,B=0x0000FF with
                     // LSBFirst, so red lives in bits 16..23 of the stored uint32_t.
                     drow[x] = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
@@ -185,6 +274,9 @@ public:
         }
         XPutImage(s->dpy, s->win, DefaultGC(s->dpy, DefaultScreen(s->dpy)), s->img, 0, 0, 0, 0,
                   (unsigned)w, (unsigned)hh);
+#ifdef XJGUI_HAVE_SHAPE
+        if (s->shape) apply_shape_mask(s, fb, w, hh);
+#endif
     }
 
     bool poll_event(Event& e) override {
@@ -253,6 +345,31 @@ public:
 
     void usleep(uint64_t us) override { ::usleep((useconds_t)us); }
 
+    // Block until the server has something for us, or `ms` pass. select() on the
+    // display fd is what makes an idle desktop cost 0% CPU: the event loop sleeps
+    // here instead of re-rendering the whole screen every 16 ms.
+    void wait_event(int ms) override {
+        X11Win* s = static_cast<X11Win*>(m_state);
+        if (!s || !s->dpy) {
+            if (ms > 0) ::usleep((useconds_t)ms * 1000);
+            return;
+        }
+        if (XPending(s->dpy)) return;  // input is already queued, do not sleep
+        int fd = ConnectionNumber(s->dpy);
+        fd_set fds;
+        FD_ZERO(&fds);
+        FD_SET(fd, &fds);
+        struct timeval tv;
+        struct timeval* ptv = nullptr;
+        if (ms >= 0) {
+            tv.tv_sec = ms / 1000;
+            tv.tv_usec = (ms % 1000) * 1000;
+            ptv = &tv;
+        }
+        // EINTR (a signal) simply ends the wait; the caller re-checks events.
+        (void)select(fd + 1, &fds, nullptr, nullptr, ptv);
+    }
+
     uint64_t now_ms() override {
         struct timespec ts;
         clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -260,6 +377,57 @@ public:
     }
 
 private:
+#ifdef XJGUI_HAVE_SHAPE
+    // Build a 1-bit mask where the frame is not fully transparent and use it as
+    // both the bounding and the input shape, so the panel gets real holes: the
+    // desktop shows through them and clicks land on the desktop, not on a
+    // full-screen invisible sheet.
+    static void apply_shape_mask(X11Win* s, const Pixmap& fb, int w, int h) {
+        if (w <= 0 || h <= 0) return;
+        const int stride = (w + 7) / 8;
+        std::vector<uint8_t> bits((size_t)stride * (size_t)h, 0);
+        for (int y = 0; y < h; ++y) {
+            const uint8_t* src = fb.row(y);
+            uint8_t* drow = bits.data() + (size_t)stride * (size_t)y;
+            // A pixel belongs to the panel when it is (nearly) opaque. The 8/255
+            // floor drops the antialias fringe of the rounded corners, which
+            // would otherwise fatten the silhouette by a pixel.
+            for (int x = 0; x < w; ++x) {
+                if (src[(size_t)x * 4 + 3] >= 8)
+                    drow[x >> 3] |= (uint8_t)(1u << (x & 7));
+            }
+        }
+        if (!s->shape_mask || s->shape_w != w || s->shape_h != h) {
+            if (s->shape_mask) XFreePixmap(s->dpy, s->shape_mask);
+            s->shape_mask = XCreatePixmap(s->dpy, s->win, (unsigned)w, (unsigned)h, 1);
+            s->shape_w = w;
+            s->shape_h = h;
+            if (!s->shape_mask) {
+                s->shape = false;  // out of pixmap memory: stay opaque
+                return;
+            }
+            if (s->shape_gc) XFreeGC(s->dpy, s->shape_gc);
+            s->shape_gc = XCreateGC(s->dpy, s->shape_mask, 0, nullptr);
+            // A 1-bit mask is uploaded with XPutImage, which maps bit 1 onto the
+            // GC *foreground*. The default GC foreground is 0, so unless this is
+            // set the mask comes out inverted: the panel keeps only its holes.
+            XSetForeground(s->dpy, s->shape_gc, 1L);
+            XSetBackground(s->dpy, s->shape_gc, 0L);
+        }
+        XImage* mask = XCreateImage(s->dpy, nullptr, 1, XYBitmap, 0, (char*)bits.data(),
+                                    (unsigned)w, (unsigned)h, 8, 0);
+        if (!mask) return;
+        mask->bitmap_bit_order = LSBFirst;
+        mask->byte_order = LSBFirst;
+        XPutImage(s->dpy, s->shape_mask, s->shape_gc, mask, 0, 0, 0, 0, (unsigned)w,
+                  (unsigned)h);
+        mask->data = nullptr;  // owned by `bits`, not by Xlib
+        XDestroyImage(mask);
+        XShapeCombineMask(s->dpy, s->win, ShapeBounding, 0, 0, s->shape_mask, ShapeSet);
+        XShapeCombineMask(s->dpy, s->win, ShapeInput, 0, 0, s->shape_mask, ShapeSet);
+    }
+#endif
+
     // Rebuild the shared XImage for a new window size.
     static void resize_image(X11Win* s, int w, int h) {
         if (w <= 0 || h <= 0) return;
@@ -313,6 +481,54 @@ bool display_size(int* w, int* h) {
     if (h) *h = DisplayHeight(dpy, screen);
     XCloseDisplay(dpy);
     return true;
+}
+
+// A compositing manager announces itself by owning the _NET_WM_CM_S<screen>
+// selection (EWMH 1.4). That selection — not the presence of the Composite
+// extension — is the honest signal: Xorg has had the extension since 2004 and
+// still runs fine with nothing compositing, in which case an ARGB window's alpha
+// is simply thrown away.
+bool platform_has_compositor() {
+    Display* dpy = XOpenDisplay(nullptr);
+    if (!dpy) return false;
+    int screen = DefaultScreen(dpy);
+    char atom_name[64];
+    std::snprintf(atom_name, sizeof(atom_name), "_NET_WM_CM_S%d", screen);
+    Atom sel = XInternAtom(dpy, atom_name, True);
+    bool have = false;
+    if (sel != None) have = XGetSelectionOwner(dpy, sel) != None;
+    XCloseDisplay(dpy);
+    return have;
+}
+
+// Ask the server, not the documentation. Xvfb has a depth-32 visual in
+// XMatchVisualInfo() and still refuses the create with BadMatch, because the
+// screen's visual list is what matters, not the visual's existence.
+bool platform_can_transparent() {
+    Display* dpy = XOpenDisplay(nullptr);
+    if (!dpy) return false;
+    int screen = DefaultScreen(dpy);
+    XVisualInfo vinfo;
+    bool ok = false;
+    if (XMatchVisualInfo(dpy, screen, 32, TrueColor, &vinfo)) {
+        XSetErrorHandler(x11_error_handler);
+        x11_last_error = 0;
+        XSetWindowAttributes attr;
+        std::memset(&attr, 0, sizeof(attr));
+        attr.colormap = XCreateColormap(dpy, RootWindow(dpy, screen), vinfo.visual, AllocNone);
+        attr.background_pixel = 0;
+        attr.border_pixel = 0;
+        ::Window w = XCreateWindow(dpy, RootWindow(dpy, screen), 0, 0, 1, 1, 0, 32, InputOutput,
+                                   vinfo.visual, CWColormap | CWBackPixel | CWBorderPixel, &attr);
+        XSync(dpy, False);
+        ok = (x11_last_error == 0 && w != 0);
+        if (w) XDestroyWindow(dpy, w);
+        if (attr.colormap) XFreeColormap(dpy, attr.colormap);
+        XSync(dpy, False);
+        x11_last_error = 0;
+    }
+    XCloseDisplay(dpy);
+    return ok;
 }
 
 }  // namespace xjgui

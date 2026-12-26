@@ -126,14 +126,19 @@ XJGUI/
 ### Platform PAL — `include/xjgui/platform.h`, `src/platform/x11/platform_x11.cpp`
 The **only** OS boundary. A backend implements 6 virtuals: `create_window`,
 `destroy_window`, `present`, `poll_event`, `usleep`, `now_ms`, plus the
-`create_platform()` factory and `display_size()`. The x11 backend keeps a
-`static X11Win*` (`m_state`) for single-window poll_event — see §6.4 about the
-single-window assumption.
+`create_platform()` factory and `display_size()`, and may override the
+non-pure `wait_event(ms)` (default `usleep(ms)`; X11 waits in `select()` on
+`ConnectionNumber(dpy)`). The x11 backend keeps a `static X11Win*` (`m_state`)
+for single-window poll_event — see §6.4 about the single-window assumption.
 
 ### Window — `src/window.cpp`, `include/xjgui/window.h`
 Owns one `Pixmap` canvas + a `Platform` surface. `run(frame, frame_ms)` loops:
-drain events (`poll()`), call `frame(*this)`, `present()`, sleep. `poll()` sets
-`running_ = false` on `EventType::Quit` and re-sizes the canvas on `Resize`.
+drain events (`poll()`), call `frame(*this)`, and `present()` **only if the frame
+marked itself dirty** (`mark_dirty()`); otherwise it calls `skip_present()` and
+blocks in `wait_event(frame_ms)`. An idle window must not repaint: the desktop
+used to re-render 786 k pixels twice per frame at 60 Hz and sat at 28 % CPU
+doing nothing. `poll()` sets `running_ = false` on `EventType::Quit`, re-sizes
+the canvas on `Resize`, and marks the window dirty for any input event.
 **Do not `present()` after the surface is gone** — see §6.2.
 
 ### Desktop (the WM) — `src/desktop.cpp`, `include/xjgui/desktop.h`
@@ -308,6 +313,49 @@ is what invalidates the desktop's cached rescaled copy. Any new cache of
 context menu can ask for a specific settings page ("display", "wallpaper",
 "wallpaper-import"); `open_in_desktop()` consumes it and calls
 `settings_open()`. Consume it there, not in a draw callback.
+
+### 6.8 `xdesktop-dock` runs but draws nothing (no top bar, no start menu)
+
+Symptom: the dock process is alive and eating CPU, `xwininfo -root -tree` shows
+**no** `XJ380 Dock` window at all, and the desktop has no top bar — the start
+button is part of the dock, so the start menu is unreachable too.
+
+Cause: `apps/dock/main.cpp` sets `cfg.transparent = true`, so the backend called
+`XCreateWindow(..., depth 32, ..., CWBackPixel | CWEventMask | CWColormap)`.
+A child whose depth differs from its parent's **must** be given a border pixel —
+X has no parent-relative default to inherit — so the request failed with
+**BadMatch** (error 8, request 1). The Xlib error handler returns 0 (it may not
+throw), so the process did not abort, but the returned window id does not refer
+to a window: every later `XPutImage` failed with BadDrawable (3) and was
+dropped. "The server refuses ARGB" was never true; the attribute mask was wrong.
+
+Fix, in three parts — all of them needed, none of them optional:
+
+1. `create_window()` passes `CWBorderPixel` with `border_pixel = 0`, then
+   `XSync()`s and checks `x11_last_error`, freeing the colormap and retrying as a
+   24-bit window if the server truly refuses.
+2. If an ARGB window *is* created, its canvas is already **premultiplied** (the
+   draw code accumulates straight-alpha over on a transparent black base), so
+   `present()` writes it unchanged — that is what X Render wants. A 24-bit
+   fallback gets a 1-bit SHAPE mask (bounding + input, so holes are
+   click-through) and unpremultiplied colours, because a mask is binary.
+3. Ownership of the panel is decided by capability, not by hope: `xdesktopcore`
+   checks `platform_has_compositor()` (owner of `_NET_WM_CM_S<screen>`, i.e. a
+   real compositing manager — the Composite *extension* is not the signal) and
+   `platform_can_transparent()` (probe: create/destroy a 1×1 depth-32 window).
+   When either is false it draws the top bar, dock and start menu itself and does
+   not spawn the dock at all. That is real alpha, not a fake: `blend_rect` runs
+   against the composited `screen_` frame, so the 49 % bar is 49 % over the actual
+   wallpaper/windows behind it.
+
+Mask inversion trap (costs an hour if you meet it): in a 1-bit `XPutImage` a set
+bit maps to the GC **foreground**, whose default is 0 — without
+`XSetForeground(gc, 1)` the mask comes out inverted and the panel keeps only its
+holes, i.e. a black screen with bar-shaped windows into the desktop.
+
+Sources: `src/platform/x11/platform_x11.cpp` (`create_window`,
+`platform_has_compositor`, `platform_can_transparent`, `apply_shape_mask`,
+`present`), `apps/desktop/main.cpp`, `CMakeLists.txt` (`XJGUI_HAVE_SHAPE`).
 
 ---
 

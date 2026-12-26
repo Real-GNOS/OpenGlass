@@ -98,6 +98,26 @@ int main(int argc, char** argv) {
     const Font* font = xjapp::load_desktop_font();
     if (!font) font = default_font();
 
+    // Who draws the top bar + dock? A separate ARGB window is the right answer
+    // only when a compositing manager exists AND the server will hand out an
+    // alpha window at all. Otherwise the panel's alpha has nowhere to go: the
+    // window falls back to 24 bits and the best it can do is a binary shape
+    // mask, which is translucency-shaped but not translucent.
+    //
+    // The desktop core already holds the fully composited frame in its own
+    // `screen_` buffer, so drawing the panel there is not an approximation: the
+    // 49 %-opaque bar is blended against the real pixels underneath — wallpaper,
+    // icons, and any window passing behind the bar — for free, in the frame that
+    // was going to be uploaded anyway.
+    if (!with_dock && !(platform_has_compositor() && platform_can_transparent())) {
+        with_dock = true;
+        std::printf("xdesktopcore: no usable ARGB compositing (%s); drawing the panel "
+                    "in-process for real alpha\n",
+                    platform_has_compositor() ? "server refuses depth-32 windows"
+                                              : "no compositing manager");
+        std::fflush(stdout);
+    }
+
     // Install the application bundle: from here on the shell only ever asks
     // "open app N", never "draw app N".
     xjapp::register_apps();

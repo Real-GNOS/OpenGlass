@@ -150,7 +150,9 @@ int run_standalone(int app, int argc, char** argv) {
 
     win.run([&](Window& w) {
         Event e;
+        bool got_event = false;
         while (w.poll(e)) {
+            got_event = true;
             switch (e.type) {
                 case EventType::Quit:
                     w.close();
@@ -185,21 +187,40 @@ int run_standalone(int app, int argc, char** argv) {
         }
         if (!w.running()) return;
 
+        // Idle apps must not repaint. Content is static between input events, so
+        // redrawing 1280x768 twice (content buffer + sheet/canvas) every 16 ms
+        // was pure waste: it kept a core busy on an app nobody is touching. The
+        // one-second floor is there in case an app shows a clock; it costs
+        // almost nothing and keeps such a frame from freezing.
+        static uint64_t last_paint = 0;
+        const uint64_t now = w.now_ms();
+        if (!got_event && now - last_paint < 1000) {
+            w.skip_present();
+            return;
+        }
+        last_paint = now;
+
         content_px.clear(xjgui::colors::WHITE());
         content->draw(content_px);
 
         Pixmap& canvas = w.canvas();
+        // Row-wise memcpy instead of set_pixel/get_pixel per pixel: identical
+        // pixels, ~1/20 the work for a full-screen frame.
         if (framed) {
-            for (int y = 0; y < ch; ++y)
-                for (int x = 0; x < cw; ++x)
-                    sheet.set_pixel(x + XWM_BORDER, y + XWM_TITLE_H, content_px.get_pixel(x, y));
-            for (int y = 0; y < canvas.height && y < sheet.height; ++y)
-                for (int x = 0; x < canvas.width && x < sheet.width; ++x)
-                    canvas.set_pixel(x, y, sheet.get_pixel(x, y));
+            // content -> sheet (chrome already painted there) -> canvas.
+            const int n = cw < sheet.width - XWM_BORDER ? cw : sheet.width - XWM_BORDER;
+            for (int y = 0; y < ch && y + XWM_TITLE_H < sheet.height; ++y)
+                std::memcpy(sheet.row(y + XWM_TITLE_H) + (size_t)XWM_BORDER * 4,
+                            content_px.row(y), (size_t)n * 4);
+            const int sh = sheet.height < canvas.height ? sheet.height : canvas.height;
+            for (int y = 0; y < sh; ++y) {
+                const int m = sheet.width < canvas.width ? sheet.width : canvas.width;
+                std::memcpy(canvas.row(y), sheet.row(y), (size_t)m * 4);
+            }
         } else {
+            const int m = canvas.width < content_px.width ? canvas.width : content_px.width;
             for (int y = 0; y < canvas.height && y < content_px.height; ++y)
-                for (int x = 0; x < canvas.width && x < content_px.width; ++x)
-                    canvas.set_pixel(x, y, content_px.get_pixel(x, y));
+                std::memcpy(canvas.row(y), content_px.row(y), (size_t)m * 4);
         }
     }, 16);
 

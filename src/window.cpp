@@ -22,6 +22,7 @@ Window::~Window() {
 bool Window::poll(Event& e) {
     if (!platform_) return false;
     if (platform_->poll_event(e)) {
+        dirty_ = true;  // input always changes what is on screen
         if (e.type == EventType::Quit) running_ = false;
         // Keep the canvas the same size as the native window, otherwise the
         // frame keeps being painted at the original size in a bigger window.
@@ -39,12 +40,28 @@ void Window::present() {
     if (platform_ && handle_) platform_->present(handle_, surface_);
 }
 
+void Window::wait_event(int ms) {
+    if (platform_) platform_->wait_event(ms);
+}
+
+uint64_t Window::now_ms() { return platform_ ? platform_->now_ms() : 0; }
+
 void Window::run(const std::function<void(Window&)>& frame, uint64_t frame_ms) {
+    // Two pacing modes. After a frame that actually painted, come back at the
+    // normal frame interval so animations stay smooth. After a frame that
+    // painted nothing, there is no reason to look again until either input
+    // arrives or a slow thing (the clock) is due — waiting 200 ms costs nothing
+    // and a clock tick still lands within a fifth of a second.
+    const int idle_ms = 200;
     while (running_) {
         frame(*this);
         if (!running_) break;
-        present();
-        platform_->usleep(frame_ms * 1000);
+        bool painted = dirty_;
+        if (painted) {
+            present();
+            dirty_ = false;
+        }
+        wait_event(painted ? (int)frame_ms : idle_ms);
     }
     // No final present: run() only exits once the window is closing, and the
     // native surface may already be destroyed at that point (X11 raises

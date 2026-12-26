@@ -23,6 +23,7 @@
 #include "xjgui/apps.h"
 
 #include <algorithm>
+#include <cstring>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -1107,9 +1108,12 @@ void Desktop::handle_click(int mx, int my, int button) {
         return;
     }
 
+    // bring_to_front() moves the element to the back of wins_ (erase + push_back),
+    // so a DesktopWindow* taken before it points at the wrong window — or at a
+    // moved-from one. That made a click on one window drag a different one.
+    bring_to_front(id);
     DesktopWindow* w = find(id);
     if (!w) return;
-    bring_to_front(id);
     int lx = mx - w->x, ly = my - w->y;  // sheet-local
 
     if (hit_close_button(w->w, lx, ly)) {
@@ -1283,20 +1287,62 @@ void Desktop::on_event(const Event& e) {
 void Desktop::run() {
     if (offscreen_ || !win_) return;
     running_ = true;
+
+    // Event-driven redraw. The desktop used to re-render and re-upload the whole
+    // screen every 16 ms whether or not anything had changed, which cost ~28% of
+    // a core while sitting completely still. Nothing on this desktop animates by
+    // itself: the only thing that changes with time is the clock, and it shows
+    // hours and minutes. So:
+    //   - an input event -> repaint (hover, drag, menu, typing)
+    //   - an interaction in progress (window drag/resize, menu grip drag) -> keep
+    //     painting so the frame follows the pointer smoothly
+    //   - otherwise -> repaint on the next minute boundary only (one frame a
+    //     minute, aligned so the clock never lags), or once a second while a
+    //     message box is counting down
+    //   - and when nothing repaints, Window::run() blocks in select() instead of
+    //     spinning.
+    uint64_t next_tick = 0;
     win_->run(
-        [this](Window& w) {
+        [this, &next_tick](Window& w) {
             Event e;
-            while (w.poll(e)) on_event(e);
+            bool got_event = false;
+            while (w.poll(e)) {
+                on_event(e);
+                got_event = true;
+            }
             if (!running_) {
                 w.close();
                 return;
             }
+            const uint64_t now = w.now_ms();
+            const bool tick = now >= next_tick;
+            const bool interacting = drag_id_ >= 0 || resize_id_ >= 0 || menu_wdrag_;
+            if (!got_event && !tick && !interacting) {
+                w.skip_present();  // nothing changed: no render, no upload
+                return;
+            }
+            if (tick) {
+                // Wake up exactly when the displayed HH:MM would change. now_ms()
+                // is monotonic, so the deadline has to come from the wall clock's
+                // seconds-of-minute, not from now_ms() % 60. A message box that is
+                // counting down needs a one-second heartbeat instead.
+                const time_t wall = time(nullptr);
+                uint64_t to_minute = 1000ULL * (60ULL - (uint64_t)(wall % 60));
+                if (msg_timer_ > 0 && to_minute > 1000) to_minute = 1000;
+                next_tick = now + to_minute + 30;  // +30 ms: land past the flip
+            }
+
             render();
+            // Bulk row copy. Both surfaces are RGBA8888, so this is a memcpy per
+            // row instead of set_pixel/get_pixel per pixel (786k calls a frame
+            // before, per surface, twice).
             Pixmap& c = w.canvas();
-            int ww = std::min(c.width, scrw_);
-            int hh = std::min(c.height, scry_);
+            const int ww = std::min(c.width, scrw_);
+            const int hh = std::min(c.height, scry_);
+            const size_t bytes = (size_t)ww * 4;
             for (int y = 0; y < hh; ++y)
-                for (int x = 0; x < ww; ++x) c.set_pixel(x, y, screen_.get_pixel(x, y));
+                std::memcpy(c.row(y), screen_.row(y), bytes);
+            w.mark_dirty();
         },
         16);
 }

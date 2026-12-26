@@ -79,6 +79,15 @@ if(XJGUI_BACKEND STREQUAL "x11")
     target_include_directories(xjgui PRIVATE ${X11_INCLUDE_DIR})
     target_link_libraries(xjgui PUBLIC ${X11_LIBRARIES})
     target_compile_definitions(xjgui PRIVATE XJGUI_BACKEND_X11=1)
+    # libXext/Shape is optional: without a compositor a transparent panel window
+    # cannot be ARGB, and a 1-bit shape mask is the only way to let the desktop
+    # show through. Everything still builds (opaque panel) when it is missing.
+    if(X11_Xext_FOUND)
+        target_include_directories(xjgui PRIVATE ${X11_Xext_INCLUDE_PATH})
+        target_link_libraries(xjgui PUBLIC ${X11_Xext_LIB})
+        target_compile_definitions(xjgui PRIVATE XJGUI_HAVE_SHAPE=1)
+        message(STATUS "XJGUI backend: x11 (shape mask available)")
+    endif()
     message(STATUS "XJGUI backend: x11")
 elseif(XJGUI_BACKEND STREQUAL "sdl2")
     find_package(SDL2 REQUIRED)

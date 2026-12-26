@@ -42,6 +42,16 @@ public:
     virtual bool poll_event(Event& e) = 0;
     virtual void usleep(uint64_t us) = 0;
     virtual uint64_t now_ms() = 0;
+
+    // Block until input arrives or `ms` elapse, without burning CPU. This is
+    // what lets an idle window cost 0%: the event loop calls it instead of
+    // spinning on poll_event(). The default just sleeps, which is correct but
+    // cannot wake early; a backend that can block on its own event source (X11:
+    // select() on the display fd) overrides it so the app wakes the instant a
+    // key or click arrives.
+    virtual void wait_event(int ms) {
+        if (ms > 0) usleep((uint64_t)ms * 1000);
+    }
 };
 
 // Backend factory. Exactly ONE translation unit in the build defines this
@@ -53,5 +63,20 @@ Platform* create_platform();
 // must have a sensible fallback. Defined by the same translation unit as
 // create_platform().
 bool display_size(int* w, int* h);
+
+// True when the display can composite per-pixel alpha, i.e. a compositing
+// manager is running (X11: the owner of _NET_WM_CM_S<screen>). Without one, an
+// ARGB window has no one to blend it, so a panel must not rely on alpha: the X11
+// backend can still create the window, but nothing in the stack will composite
+// it. Callers use this to choose between "panel as its own ARGB window" and
+// "panel drawn by the desktop, which already has the composited frame in hand".
+bool platform_has_compositor();
+
+// True when this display can actually hand out a window with an alpha channel
+// (X11: a 32-bit ARGB visual that accepts being a child of the root). Some
+// servers advertise the visual and then fail the create with BadMatch, so the
+// only honest answer is to try it once. Together with platform_has_compositor()
+// this decides whether a panel gets to be its own translucent window.
+bool platform_can_transparent();
 
 }  // namespace xjgui

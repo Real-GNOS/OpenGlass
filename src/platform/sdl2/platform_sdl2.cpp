@@ -237,8 +237,14 @@ bool display_size(int* w, int* h) {
         SDL_Quit();
         return true;
     }
+
     SDL_Quit();
     return false;
 }
+
+// SDL windows carry no cross-process alpha here: the desktop window is opaque and
+// the panel is drawn by the same process, so there is nothing to composite.
+bool platform_has_compositor() { return false; }
+bool platform_can_transparent() { return false; }
 
 }  // namespace xjgui

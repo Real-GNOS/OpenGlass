@@ -55,4 +55,8 @@ Platform* create_platform() { return new StubPlatform(); }
 // Headless: no display to measure, so callers keep their own default.
 bool display_size(int*, int*) { return false; }
 
+// The stub has no server to composite anything, and nothing draws besides us.
+bool platform_has_compositor() { return false; }
+bool platform_can_transparent() { return false; }
+
 }  // namespace xjgui

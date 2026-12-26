@@ -37,13 +37,30 @@ public:
     // Blit canvas() to the native window.
     void present();
 
+    // The frame changed: make the next present() happen. Any input event marks
+    // the window dirty on its own, so an app that only reacts to input needs
+    // nothing extra; an app with its own timer (a blinking caret, an animation)
+    // calls this when the timer fires.
+    void mark_dirty() { dirty_ = true; }
+
+    // "I looked at the state and nothing changed" — skip the blit for this
+    // frame. This is what keeps an idle desktop at 0% CPU: no repaint, no
+    // upload, no full-screen pixel pass.
+    void skip_present() { dirty_ = false; }
+
+    // Sleep until input arrives or `ms` elapse (see Platform::wait_event).
+    void wait_event(int ms);
+
+    uint64_t now_ms();
+
     // Request the loop to stop (also set by a Quit event).
     void close() { running_ = false; }
     bool running() const { return running_; }
 
-    // Run `frame` repeatedly until running() becomes false:
-    //     frame(*this); present(); drain-timing; usleep(frame_ms)
-    // `frame` should call poll() itself to handle input (including Quit).
+    // Run `frame` repeatedly until running() becomes false. Each iteration:
+    // frame(*this) (which should poll input), then present() if anything is
+    // dirty, then block in wait_event() instead of spinning. Without input the
+    // loop wakes at most once per idle interval, so an idle window costs no CPU.
     void run(const std::function<void(Window&)>& frame, uint64_t frame_ms = 16);
 
 private:
@@ -51,6 +68,7 @@ private:
     Platform* platform_;
     SurfaceHandle handle_;
     bool running_ = true;
+    bool dirty_ = true;  // first frame always paints
 };
 
 }  // namespace xjgui

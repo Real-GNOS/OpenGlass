@@ -7,7 +7,15 @@ official XINGJI Studios component and is not part of the XJ380 kernel.
 - **Cross-platform**: runs on multiple UNIX systems via a Platform Abstraction
   Layer. The default backend is **X11** (Linux/BSD); a headless **stub** backend
   builds everywhere. Porting to a new system means implementing **six methods**
-  — see [PORTING.md](PORTING.md).
+  plus one optional event wait — see [PORTING.md](PORTING.md).
+- **Idle when idle**: the desktop repaints on input and when the clock's minute
+  changes, and blocks in `select()` in between. A full 1024×768 desktop idles at
+  ~0.1 % of one core instead of ~28 %.
+- **Real alpha, with or without a compositor**: with a compositing manager the
+  panel is an ARGB window (depth 32, premultiplied); without one the desktop core
+  draws the panel itself, blending against the frame it already composited — so a
+  49 %-opaque bar is 49 % over the actual wallpaper and windows, not a solid
+  slab.
 - **Zero kernel dependency**: pure hosted C++17 (standard library only). The
   directory can be copied into any UNIX tree and built with CMake.
 - **Bundled runtime resources**: the bitmap fallback is embedded at build time;
@@ -20,7 +28,7 @@ official XINGJI Studios component and is not part of the XJ380 kernel.
 ```
 XJGUI/
 ├── CMakeLists.txt          # backend selection (x11 | stub | auto)
-├── PORTING.md              # how to port to a new platform (6-method contract)
+├── PORTING.md              # how to port to a new platform (6-method contract + wait_event)
 ├── include/xjgui/          # public, portable API
 │   ├── pixmap.h            # CPU pixel buffer (the drawing surface)
 │   ├── draw.h              # 2D primitives (rect/line/blit/text)
