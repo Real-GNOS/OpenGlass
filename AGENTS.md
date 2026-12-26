@@ -453,3 +453,32 @@ destroyed window) — confirm with the `kill -0` check above.
   subtracts `XWM_BORDER`/`XWM_TITLE_H` for the framed case.
 - Follow the XJ380 visual constants (chrome sizes `XWM_BORDER`, `XWM_TITLE_H`,
   `XWM_BOTTOM_H`, `XWM_PAD_X/Y`) so the port matches the real OS.
+
+## 6.9 og.json — one file for shell behaviour
+
+`src/config.cpp` + `include/xjgui/config.h`. Read before anything renders; the
+dock gets the same path forwarded by `spawn_dock()` so both processes agree.
+
+Rules that keep this from rotting:
+
+- **Defaults live in the struct**, not in the file. A missing key must behave
+  exactly like the shipped default, so `--write-config` can always be the doc.
+- **Never silently ignore a mistake.** Unknown keys, wrong types and out-of-range
+  numbers each push a `warnings` line that `main()` prints as `og.json: …`.
+  A config that "does nothing" is the worst failure mode there is.
+- **Geometry is derived, never literal.** `dock_h()`, `dock_w()`, `top_h()`,
+  `dock_icon_top()`, `topbar_x1/x2()` are the only places that know how tall the
+  bars are; every hit test and every painter goes through them. Two bugs came
+  from literals surviving a resize: the start button's hot area and the start
+  menu's vertical origin.
+- **`panel.opacity` flows into `dock_glass()`**, which is used by both paths —
+  the in-process panel (blended into the already-composited frame) and the ARGB
+  dock window (premultiplied canvas, alpha straight through to the compositor).
+  One number, two renderers, same result: verified at 0.20 × `#102040` over the
+  real background to the exact byte.
+
+The trap that cost a full-screen black rectangle: `platform_can_transparent()`
+must require a compositing manager *before* it probes for a depth-32 visual. A
+depth-32 window on a bare server is created successfully and then paints solid
+black, because nothing consumes its alpha — "the create worked" is not "the alpha
+works". `create_window()` checks `platform_has_compositor()` for the same reason.

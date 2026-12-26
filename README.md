@@ -91,6 +91,48 @@ cmake --build build
 ./build/examples/desktop_demo
 ```
 
+## Configuration: `og.json`
+
+The desktop reads one JSON file at start-up:
+
+```
+$XJGUI_CONFIG                      # explicit override
+$XDG_CONFIG_HOME/openglass/og.json # usually ~/.config/openglass/og.json
+```
+
+```sh
+xdesktopcore --write-config    # create it, annotated, with every default
+xdesktopcore --dump-config     # print what this process is actually using
+xdesktopcore --config FILE     # run with another file (the dock inherits it)
+```
+
+Every key is optional; a missing file or key keeps the compiled-in default, and a
+malformed one is reported with a line number instead of silently doing nothing.
+Comments and trailing commas are accepted — the file is meant to be hand-edited.
+Runtime toggles (volume, brightness, dock visibility) stay in
+`~/.config/xjgui/desktop.conf`, which 系统设置 owns.
+
+| key | default | meaning |
+|---|---|---|
+| `panel.mode` | `"auto"` | `auto` / `builtin` (core draws the panel) / `external` (always spawn `xdesktop-dock`) |
+| `panel.opacity` | `0.49` | alpha of the bars; `0.49` is the kernel's `DOCK_GLASS 0xffffff7d` |
+| `panel.color` | `"#ffffff"` | glass colour, alpha comes from `opacity` |
+| `panel.dock_height` | `48` | px; the dock's icons keep their overhang |
+| `panel.top_height` | `24` | px |
+| `panel.dock_width` | `-1` | `-1` = 3/4 of the screen; `0<n<=1` = fraction; `n>1` = px |
+| `panel.top_width` | `-1` | same units; `-1` = 5/8, centred |
+| `panel.icon_size` / `panel.slot` | `64` / `80` | dock icon size and per-icon pitch |
+| `clock.format` | `"%H:%M"` | strftime; `%S`/`%T` repaint once a second automatically |
+| `clock.seconds` | `false` | force the per-second heartbeat |
+| `startup.core_apps` | `true` | open the file manager + terminal |
+| `startup.commands` | `[]` | extra `/bin/sh -c` command lines, run after the core apps |
+| `wallpaper` | `""` | absolute or `~/...`; empty keeps the bundled picture |
+
+Measured with the shipped 1024×768 session on Xvfb (no compositor): the panel is
+drawn in-process, `(1024,768)` idles at **0.07 %** of a core with the default
+`%H:%M` clock and **1.4 %** with `%H:%M:%S`, because a tick then costs one full
+frame a second instead of one a minute.
+
 ## Quick start
 
 ```cpp

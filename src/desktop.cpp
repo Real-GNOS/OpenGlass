@@ -20,6 +20,7 @@
 #include "xjgui/colors.h"
 #include "xjgui/theme.h"
 #include "xjgui/settings.h"
+#include "xjgui/config.h"
 #include "xjgui/apps.h"
 
 #include <algorithm>
@@ -49,8 +50,17 @@ const char kOutFocusBall[4][5] = {
     ".##.",
 };
 
-// user/dock/dock.cpp: DOCK_GLASS 0xffffff7d.
-inline uint32_t dock_glass() { return kcolor(0xffffff7d); }
+// user/dock/dock.cpp: DOCK_GLASS 0xffffff7d — white at 49 %. The colour and the
+// alpha both come from og.json now; 0x7d (49 %) stays the default, so an
+// untouched install looks exactly like the kernel.
+inline uint32_t dock_glass() {
+    const PanelConfig& p = config().panel;
+    double a = p.opacity;
+    if (a < 0) a = 0;
+    if (a > 1) a = 1;
+    return pack_rgba((uint8_t)((p.color >> 16) & 0xFF), (uint8_t)((p.color >> 8) & 0xFF),
+                     (uint8_t)(p.color & 0xFF), (uint8_t)(a * 255.0 + 0.5));
+}
 
 // user/launcher/launcher.rs palette. The kernel launcher is opaque; keep the
 // same surface alphas here so the start menu matches the OS.
@@ -209,7 +219,7 @@ void Desktop::resize_screen(int w, int h) {
     for (auto& win : wins_) {
         if (win.is_maximized) {
             win.w = scrw_ - XWM_PAD_X;
-            win.h = scry_ - 48 - 24 - XWM_PAD_Y;
+            win.h = scry_ - dock_h() - top_h() - XWM_PAD_Y;
             win.content.allocate(win.w, win.h, PixelFormat::RGBA8888);
             win.sheet.allocate(win.w + XWM_PAD_X, win.h + XWM_PAD_Y, PixelFormat::RGBA8888);
             win.chrome_ready = false;
@@ -229,7 +239,7 @@ void Desktop::set_resource_root(const char* root) {
 void Desktop::build_desktop_icons() {
     // user/desktop/desktop.cpp: rows = (H-88)/110, x = 20 + 110*(i/rows),
     // y = 30 + (i%rows)*110, artwork 74x74 centered in the cell.
-    int rows = (scry_ - 88) / 110;
+    int rows = (scry_ - dock_h() - 40) / 110;
     if (rows < 1) rows = 1;
 
     struct Spec {
@@ -269,10 +279,11 @@ void Desktop::build_desktop_icons() {
 void Desktop::next_window_position(int w, int h, int* out_x, int* out_y) {
     int step = 28;
     int x = 60 + (cascade_ % 7) * step;
-    int y = 48 + (cascade_ % 7) * step;
+    int y = top_h() + 24 + (cascade_ % 7) * step;
     ++cascade_;
     if (x + w + XWM_PAD_X > scrw_) x = std::max(0, scrw_ - w - XWM_PAD_X - 8);
-    if (y + h + XWM_PAD_Y > scry_ - 48) y = std::max(24, scry_ - 48 - h - XWM_PAD_Y);
+    if (y + h + XWM_PAD_Y > scry_ - dock_h())
+        y = std::max(top_h(), scry_ - dock_h() - h - XWM_PAD_Y);
     if (out_x) *out_x = x;
     if (out_y) *out_y = y;
 }
@@ -441,57 +452,122 @@ void Desktop::composite_window(DesktopWindow& win) {
     blend_png(screen_, win.x, win.y, win.sheet);
 }
 
+// --- shell furniture geometry (og.json) -----------------------------------
+// 0 < n <= 1 = fraction of `total`; n > 1 = pixels; n < 0 = the fallback.
+static int span_px(double n, int total, double fallback_frac) {
+    double frac = n < 0 ? fallback_frac : (n <= 1.0 ? n : (double)n / (double)total);
+    if (frac <= 0.02) frac = 0.02;
+    if (frac > 1.0) frac = 1.0;
+    return (int)(frac * total + 0.5);
+}
+
+int Desktop::dock_h() const {
+    const int h = config().panel.dock_height;
+    return h < 20 ? 20 : (h > scrw_ / 2 ? scrw_ / 2 : h);
+}
+
+int Desktop::dock_w() const {
+    const int min_w = std::min(scrw_, 320);
+    int w;
+    if (config().panel.dock_width < 0)
+        w = scrw_ * 3 / 4;
+    else
+        w = span_px(config().panel.dock_width, scrw_, 0.75);
+    if (w < min_w) w = min_w;
+    if (w > scrw_) w = scrw_;
+    return w;
+}
+
+int Desktop::top_h() const {
+    const int h = config().panel.top_height;
+    return h < 16 ? 16 : (h > scry_ / 2 ? scry_ / 2 : h);
+}
+
+int Desktop::dock_icon_top() const {
+    // 64px icons overhang a 48px bar by 39px (user/dock/dock.cpp); keep that
+    // overhang and let the icon follow the bar when it is resized.
+    const int size = config().panel.icon_size;
+    return scry_ - dock_h() - (size - 25);
+}
+
+int Desktop::topbar_x1() const {
+    if (config().panel.top_width < 0) return scrw_ * 3 / 16;
+    const int w = span_px(config().panel.top_width, scrw_, 0.625);
+    return (scrw_ - w) / 2;
+}
+
+int Desktop::topbar_x2() const {
+    if (config().panel.top_width < 0) return scrw_ * 13 / 16;
+    const int w = span_px(config().panel.top_width, scrw_, 0.625);
+    return (scrw_ + w) / 2;
+}
+
 void Desktop::draw_top_bar() {
     // user/dock/dock.cpp draw_topbar()
     int x1 = topbar_x1(), x2 = topbar_x2();
-    kblend_rect(screen_, x1, 0, x2 - 1, 23, dock_glass());
+    const int h = top_h();
+    kblend_rect(screen_, x1, 0, x2 - 1, h - 1, dock_glass());
     static Pixmap xingji16;
     if (xingji16.width == 0 && theme().logo_xingji.width > 0)
         xingji16 = resize_png(theme().logo_xingji, 16, 16);
-    if (xingji16.width > 0) blend_png(screen_, x1 + 8, 4, xingji16);
+    // 10px labels in a 24px bar sat at y=1; keep that baseline offset and centre
+    // it when the bar is made taller.
+    const int ty = 1 + (h - 24) / 2;
+    if (xingji16.width > 0) blend_png(screen_, x1 + 8, ty + 3, xingji16);
 
-    font_->render_text(screen_, x1 + 32, 1, "文件", colors::BLACK(), 10);
-    font_->render_text(screen_, x1 + 65, 1, "设置", colors::BLACK(), 10);
-    font_->render_text(screen_, x1 + 99, 1, "终端", colors::BLACK(), 10);
-    font_->render_text(screen_, x1 + 133, 1, "进程", colors::BLACK(), 10);
-    font_->render_text(screen_, x1 + 166, 1, "关于", colors::BLACK(), 10);
+    font_->render_text(screen_, x1 + 32, ty, "文件", colors::BLACK(), 10);
+    font_->render_text(screen_, x1 + 65, ty, "设置", colors::BLACK(), 10);
+    font_->render_text(screen_, x1 + 99, ty, "终端", colors::BLACK(), 10);
+    font_->render_text(screen_, x1 + 133, ty, "进程", colors::BLACK(), 10);
+    font_->render_text(screen_, x1 + 166, ty, "关于", colors::BLACK(), 10);
 
-    // draw_time()
-    kblend_rect(screen_, x2 - 44, 0, x2 - 3, 23, dock_glass());
+    // draw_time(): the clock cell is as wide as the formatted time needs, so
+    // "%H:%M:%S" or "%m-%d %H:%M" is not clipped by a 41px box.
     std::time_t t = std::time(nullptr);
     std::tm* lt = std::localtime(&t);
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "%02d:%02d", lt ? lt->tm_hour % 24 : 0, lt ? lt->tm_min : 0);
-    font_->render_text(screen_, x2 - 40, 1, buf, colors::BLACK(), 10);
+    char buf[64];
+    if (lt) {
+        if (std::strftime(buf, sizeof(buf), config().clock.format.c_str(), lt) == 0)
+            std::snprintf(buf, sizeof(buf), "%02d:%02d", lt->tm_hour, lt->tm_min);
+    } else {
+        std::snprintf(buf, sizeof(buf), "--:--");
+    }
+    const int tw = font_->measure(buf, 10);
+    const int cw = tw + 12;
+    const int cx = x2 - cw - 3;
+    kblend_rect(screen_, cx, 0, x2 - 3, h - 1, dock_glass());
+    font_->render_text(screen_, cx + 6, ty, buf, colors::BLACK(), 10);
 }
 
 void Desktop::draw_bottom_dock() {
     // user/dock/dock.cpp draw_bottom_dock()
-    int bar_w = scrw_ * 3 / 4;
-    int bar_y = scry_ - 48;
+    int bar_w = dock_w();
+    int bar_y = scry_ - dock_h();
     kblend_rect(screen_, 0, bar_y, bar_w - 1, scry_ - 1, dock_glass());
-    // The dock's right edge is a 48px diagonal ramp.
-    for (int y = 0; y <= 47; ++y) blend_rect(screen_, bar_w, bar_y + y, y + 1, 1, dock_glass());
+    // The dock's right edge is a diagonal ramp as tall as the bar.
+    for (int y = 0; y < dock_h(); ++y) blend_rect(screen_, bar_w, bar_y + y, y + 1, 1, dock_glass());
 
     const Pixmap& logo = theme().logo_xj380;
     if (logo.width > 0) {
         static Pixmap scaled;
         if (scaled.width != 84) scaled = resize_png(logo, 84, 64);
-        blend_png(screen_, 24, scry_ - 24 - 63, scaled);
+        blend_png(screen_, 24, dock_icon_top(), scaled);
     }
 }
 
 void Desktop::draw_dock_items() {
     // 64x64 window icons in 80px slots starting at x=132, overhanging the 48px
     // bar by 16px, with the focus ball on the bar's bottom edge.
-    const int base = 132, slot = 80;
+    const int base = 132, slot = config().panel.slot;
+    const int size = config().panel.icon_size;
+    const int icon_top = dock_icon_top();
     int idx = 0;
     for (auto& w : wins_) {
         int sx = base + idx * slot;
-        if (sx + 64 > scrw_ * 3 / 4) break;
+        if (sx + size > dock_w()) break;
         if (!w.icon.empty()) {
-            const Pixmap& img = icon_pixmap(w.icon.c_str(), 64);
-            if (img.width > 0) blend_png(screen_, sx, scry_ - 87, img);
+            const Pixmap& img = icon_pixmap(w.icon.c_str(), size);
+            if (img.width > 0) blend_png(screen_, sx, icon_top, img);
         }
         if (w.id == focus_ && !w.minimized) {
             for (int yy = 0; yy < 4; ++yy)
@@ -517,8 +593,9 @@ int Desktop::menu_origin_x() const {
 }
 
 int Desktop::menu_origin_y() const {
-    int y = (scry_ - 48 - kMenuH) / 2;
-    return y < 28 ? 28 : y;
+    int y = (scry_ - dock_h() - kMenuH) / 2;
+    int min_y = top_h() + 4;
+    return y < min_y ? min_y : y;
 }
 
 int Desktop::menu_list_w() const { return std::max(320, menu_w_ - kStatusW); }
@@ -743,10 +820,11 @@ void Desktop::draw_menu_grip() {
 void Desktop::draw_power_menu() {
     // user/dock/dock.cpp show_logo_menu()
     int x1 = topbar_x1();
-    kblend_rect(screen_, x1, 28, x1 + 99, 93, dock_glass());
-    font_->render_text(screen_, x1 + 8, 28, "重启", colors::BLACK(), 10);
-    font_->render_text(screen_, x1 + 8, 50, "关机", colors::BLACK(), 10);
-    font_->render_text(screen_, x1 + 8, 72, "刷新", colors::BLACK(), 10);
+    const int oy = top_h() + 4;
+    kblend_rect(screen_, x1, oy, x1 + 99, oy + 65, dock_glass());
+    font_->render_text(screen_, x1 + 8, oy, "重启", colors::BLACK(), 10);
+    font_->render_text(screen_, x1 + 8, oy + 22, "关机", colors::BLACK(), 10);
+    font_->render_text(screen_, x1 + 8, oy + 44, "刷新", colors::BLACK(), 10);
 }
 
 // --------------------------------------------------------------------------
@@ -909,9 +987,10 @@ void Desktop::draw_desk_menu() {
 
 void Desktop::draw_message_box() {
     int scdx = topbar_x2() - 1;
-    kblend_rect(screen_, scdx - 300, 28, scdx, 128, dock_glass());
-    font_->render_text(screen_, scdx - 292, 34, msg_title_.c_str(), colors::BLACK(), 16);
-    font_->render_text(screen_, scdx - 292, 66, msg_body_.c_str(), colors::BLACK(), 10);
+    const int oy = top_h() + 4;
+    kblend_rect(screen_, scdx - 300, oy, scdx, oy + 100, dock_glass());
+    font_->render_text(screen_, scdx - 292, oy + 6, msg_title_.c_str(), colors::BLACK(), 16);
+    font_->render_text(screen_, scdx - 292, oy + 38, msg_body_.c_str(), colors::BLACK(), 10);
 }
 
 void Desktop::draw_cursor_now() {
@@ -950,18 +1029,18 @@ int Desktop::window_at(int mx, int my) const {
 
 bool Desktop::hit_topbar(int mx, int my) const {
     if (!dock_visible()) return false;
-    return my >= 0 && my <= 23 && mx >= topbar_x1() && mx < topbar_x2();
+    return my >= 0 && my < top_h() && mx >= topbar_x1() && mx < topbar_x2();
 }
 
 bool Desktop::hit_dock(int mx, int my) const {
     if (!dock_visible()) return false;
-    return my >= scry_ - 87 && my <= scry_ - 1 && mx >= 0 && mx <= scrw_ * 3 / 4;
+    return my >= dock_icon_top() && my <= scry_ - 1 && mx >= 0 && mx <= dock_w();
 }
 
 bool Desktop::hit_start_button(int mx, int my) const {
     // The bottom-left xj380 logo, at (24, H-87) 84x64. On the OS this opens
     // ctrlmenu; in a desktop environment it is the start button.
-    return mx > 24 && mx < 24 + 84 && my > scry_ - 87 && my < scry_ - 23;
+    return mx > 24 && mx < 24 + 84 && my > dock_icon_top() && my < dock_icon_top() + 64;
 }
 
 bool Desktop::hit_menu_grip(int mx, int my) const {
@@ -1050,7 +1129,7 @@ void Desktop::handle_click(int mx, int my, int button) {
     if (power_open_) {
         int x1 = topbar_x1();
         if (mx >= x1 && mx <= x1 + 99 && my >= 28 && my <= 93) {
-            if (my <= 49) message_box("重启系统", "已请求重启 XJ380");
+            if (my <= top_h() + 25) message_box("重启系统", "已请求重启 XJ380");
             else if (my <= 71) running_ = false;
         }
         power_open_ = false;
@@ -1139,7 +1218,7 @@ void Desktop::handle_click(int mx, int my, int button) {
             w->x = 0;
             w->y = 24;
             w->w = scrw_ - XWM_PAD_X;
-            w->h = scry_ - 48 - 24 - XWM_PAD_Y;
+            w->h = scry_ - dock_h() - top_h() - XWM_PAD_Y;
             w->is_maximized = true;
         }
         w->content.allocate(w->w, w->h, PixelFormat::RGBA8888);
@@ -1328,6 +1407,7 @@ void Desktop::run() {
                 // counting down needs a one-second heartbeat instead.
                 const time_t wall = time(nullptr);
                 uint64_t to_minute = 1000ULL * (60ULL - (uint64_t)(wall % 60));
+                if (config().clock.show_seconds) to_minute = 1000ULL;
                 if (msg_timer_ > 0 && to_minute > 1000) to_minute = 1000;
                 next_tick = now + to_minute + 30;  // +30 ms: land past the flip
             }

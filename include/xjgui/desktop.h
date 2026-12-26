@@ -228,8 +228,16 @@ private:
     void drag_menu_slider(int which, int mx);
     int window_at(int mx, int my) const;
 
-    int topbar_x1() const { return scrw_ * 3 / 16; }
-    int topbar_x2() const { return scrw_ * 13 / 16; }
+    // Shell furniture geometry. These come from og.json (config.h) rather than
+    // from literals, so 系统设置 / a hand-edited file can resize the bars without
+    // every hit test having to be found again: dock_h()/top_h() are the heights,
+    // dock_w() the dock's width including its diagonal ramp.
+    int dock_h() const;
+    int dock_w() const;
+    int top_h() const;
+    int dock_icon_top() const;  // first pixel row of a 64px dock icon
+    int topbar_x1() const;
+    int topbar_x2() const;
 
     static const int kMenuListW = 720;  // launcher.rs WINDOW_WIDTH
     static const int kMenuH = 430;      // launcher.rs WINDOW_HEIGHT

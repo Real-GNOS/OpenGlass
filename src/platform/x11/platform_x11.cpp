@@ -87,8 +87,12 @@ public:
         // start menu either, because the start button lives on the panel.
         // So: try ARGB, check the request actually happened, and fall back to an
         // ordinary opaque window instead of disappearing.
+        // A depth-32 window is only translucent if somebody composites it. The
+        // create succeeds on a bare server too, and then the window is simply
+        // black over the whole screen (nothing ever consumes its alpha), so the
+        // compositor check comes before the visual check, not after.
         XVisualInfo vinfo;
-        bool want_argb = transparent &&
+        bool want_argb = transparent && platform_has_compositor() &&
                          XMatchVisualInfo(s->dpy, screen, 32, TrueColor, &vinfo) &&
                          vinfo.depth == 32;
         ::Window win = 0;
@@ -501,10 +505,20 @@ bool platform_has_compositor() {
     return have;
 }
 
-// Ask the server, not the documentation. Xvfb has a depth-32 visual in
-// XMatchVisualInfo() and still refuses the create with BadMatch, because the
-// screen's visual list is what matters, not the visual's existence.
+// Ask the server, not the documentation. Two independent things have to hold:
+//   1. somebody composites (platform_has_compositor). A depth-32 window on a
+//      server with no compositing manager is not translucent, it is BLACK: the
+//      alpha channel is never consumed by anything, so the pixels stay
+//      uninitialised. Creating the window still succeeds, which is exactly the
+//      trap that produced a full-screen black rectangle when the dock asked for
+//      "can I have an alpha window" and got a yes.
+//   2. the create itself is accepted. Xvfb used to match a depth-32 visual in
+//      XMatchVisualInfo() and then fail the create with BadMatch, because the
+//      screen's visual list is what matters, not the visual's existence.
+// So this answers "would real translucency work here", not "does a 32-bit
+// visual exist".
 bool platform_can_transparent() {
+    if (!platform_has_compositor()) return false;
     Display* dpy = XOpenDisplay(nullptr);
     if (!dpy) return false;
     int screen = DefaultScreen(dpy);

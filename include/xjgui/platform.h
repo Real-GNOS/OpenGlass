@@ -72,11 +72,14 @@ bool display_size(int* w, int* h);
 // "panel drawn by the desktop, which already has the composited frame in hand".
 bool platform_has_compositor();
 
-// True when this display can actually hand out a window with an alpha channel
-// (X11: a 32-bit ARGB visual that accepts being a child of the root). Some
-// servers advertise the visual and then fail the create with BadMatch, so the
-// only honest answer is to try it once. Together with platform_has_compositor()
-// this decides whether a panel gets to be its own translucent window.
+// True when this display would actually show translucency: a compositing
+// manager owns _NET_WM_CM_S<screen> AND the server accepts creating a depth-32
+// window (X11: a 32-bit ARGB visual that accepts being a child of the root).
+// Both halves are required — without a compositor the alpha channel is never
+// consumed and a depth-32 window paints solid black. Some servers advertise the
+// visual and then fail the create with BadMatch, so the only honest answer is
+// to try it once. This is the whole test a translucent panel needs; the desktop
+// core additionally consults platform_has_compositor() only to word its log.
 bool platform_can_transparent();
 
 }  // namespace xjgui
