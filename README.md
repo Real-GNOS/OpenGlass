@@ -191,3 +191,17 @@ cmake -S . -B build -DXJGUI_BACKEND=x11 -DXSK_DIR=../libxsk
 ```
 
 XJGUI itself stays a toolkit: it has no opinion about XJ380's API.
+
+## Mirrors
+
+| Remote | URL |
+|---|---|
+| GitHub (canonical) | https://github.com/Real-GNOS/OpenGlass |
+| Gitee (mirror) | https://gitee.com/yajn-yin/OpenGlass |
+
+`main` is pushed to both; a release is only tagged once the two agree. Push both
+with:
+
+```sh
+git push origin HEAD:main && git push gitee HEAD:main
+```
