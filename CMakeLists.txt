@@ -120,6 +120,30 @@ if(XSK_DIR)
     add_subdirectory(${XSK_DIR} ${CMAKE_BINARY_DIR}/libxsk)
     # xjgui.pc must exist for libxsk's "Requires: xjgui" to resolve once installed.
     include(GNUInstallDirs)
+    # A static xjgui archive does not carry its system libraries with it, so the
+    # .pc file has to publish them or a hand-written link line ends up failing on
+    # XShape* from the shape-mask path.
+    # A static xjgui archive does not carry its system libraries with it, so the
+    # .pc file publishes them; duplicates are collapsed because CMake's X11 lists
+    # overlap (Xext appears in both X11_LIBRARIES and X11_Xext_LIB).
+    set(xjgui_pc_libs "")
+    if(XJGUI_BACKEND STREQUAL "x11")
+        foreach(lib ${X11_LIBRARIES} ${X11_Xext_LIB})
+            if(IS_ABSOLUTE ${lib})
+                get_filename_component(name ${lib} NAME_WE)
+                string(REGEX REPLACE "^lib" "" name ${name})
+                set(lib "-l${name}")
+            endif()
+            list(FIND xjgui_pc_libs "${lib}" already)
+            if(already EQUAL -1)
+                list(APPEND xjgui_pc_libs "${lib}")
+            endif()
+        endforeach()
+    endif()
+    set(XJGUI_PC_X11_LIBS "")
+    foreach(lib ${xjgui_pc_libs})
+        string(APPEND XJGUI_PC_X11_LIBS " ${lib}")
+    endforeach()
     configure_file(cmake/xjgui.pc.in ${CMAKE_CURRENT_BINARY_DIR}/xjgui.pc @ONLY)
     install(TARGETS xjgui ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
     install(DIRECTORY include/xjgui DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
