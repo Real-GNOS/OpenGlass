@@ -215,6 +215,8 @@ void settings_load() {
     ++g_generation;
 }
 
+std::string settings_path() { return config_path(); }
+
 bool settings_save() {
     if (!g_settings) return false;
     make_dirs(config_dir());

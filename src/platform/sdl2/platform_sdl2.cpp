@@ -247,4 +247,12 @@ bool display_size(int* w, int* h) {
 bool platform_has_compositor() { return false; }
 bool platform_can_transparent() { return false; }
 
+
+void platform_cursor(int, int, CursorShape) {}
+void platform_cursor_hide() {}
+bool platform_has_cursor_overlay() { return false; }
+bool platform_enable_wm() { return false; }
+bool platform_hide_native_cursor() { return false; }
+void platform_set_work_area(int, int) {}
+
 }  // namespace xjgui

@@ -6,6 +6,8 @@
 // Wayland, KMS/framebuffer, macOS (Cocoa), etc. See PORTING.md.
 
 #include "xjgui/platform.h"
+#include "xjgui/simd.h"
+#include "wm_x11.h"
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -50,6 +52,12 @@ struct X11Win {
 // because "the request failed" and "the request did nothing" look identical to
 // a caller that never sees an error.
 static int x11_last_error = 0;
+
+// The backend keeps one current surface; the WM and the cursor overlay need its
+// display connection, and they must not open a second one (two connections would
+// mean two event queues and a WM that never sees the shell's windows).
+static SurfaceHandle g_current_state = nullptr;
+static SurfaceHandle x11_current_state() { return g_current_state; }
 static unsigned int x11_last_request = 0;
 
 static int x11_error_handler(Display*, XErrorEvent* e) {
@@ -209,11 +217,17 @@ public:
         if (!transparent)
             XSetInputFocus(s->dpy, s->win, RevertToParent, CurrentTime);
         s->mapped = true;
+        // The server's arrow would otherwise sit on top of the shell's own
+        // bitmap cursor (and over the panel's frame, where the shell's is not
+        // drawn at all).
+        x11wm::hide_native_cursor(s->dpy, s->win);
 
         s->img = XCreateImage(s->dpy, s->visual, s->depth, ZPixmap, 0, nullptr, w, h, 32, 0);
         s->img->data = (char*)std::malloc((size_t)s->img->bytes_per_line * h);
         s->img->byte_order = LSBFirst;  // host is little-endian; see present() note
         m_state = s;                    // remember for poll_event()
+        g_current_state = s;            // for the WM and the cursor overlay
+
         return s;
     }
 
@@ -249,6 +263,18 @@ public:
         // can do is undo that premultiplication by hand, which restores the
         // intended colour (near-white glass) instead of a dull grey bar.
         const bool fade = s->depth == 24 && s->transparent_wanted;
+        if (s->depth == 24 && !fade) {
+            // Straight RGBA -> 0x00RRGGBB, 8 pixels per AVX2 instruction. This is
+            // the desktop's own window: one full-screen conversion per frame.
+            for (int y = 0; y < hh; ++y)
+                simd::rgba_to_xrgb_row(dst + (size_t)y * pitch, fb.row(y), w);
+            XPutImage(s->dpy, s->win, DefaultGC(s->dpy, DefaultScreen(s->dpy)), s->img, 0, 0, 0,
+                      0, (unsigned)w, (unsigned)hh);
+#ifdef XJGUI_HAVE_SHAPE
+            if (s->shape) apply_shape_mask(s, fb, w, hh);
+#endif
+            return;
+        }
         for (int y = 0; y < hh; ++y) {
             const uint8_t* src = fb.row(y);
             uint32_t* drow = dst + (size_t)y * pitch;
@@ -289,6 +315,10 @@ public:
         while (XPending(s->dpy)) {
             XEvent ev;
             XNextEvent(s->dpy, &ev);
+            // Foreign windows, frames and the WM's own bookkeeping come through
+            // the same connection; they are handled here and never surface as
+            // GUI events, because the shell cannot draw them.
+            if (x11wm::handle(s->dpy, ev)) continue;
             switch (ev.type) {
                 case KeyPress:
                     e.type = EventType::KeyDown;
@@ -323,6 +353,14 @@ public:
                         return true;
                     }
                     break;
+                case Expose:
+                    // Never dropped: the pointer overlay is an override-redirect
+                    // window above us, so every time the cursor moves, the pixels
+                    // it uncovers are damaged. Dropping the event left a trail of
+                    // stale cursors on screen.
+                    e.type = EventType::Damaged;
+                    return true;
+
                 case ConfigureNotify:
                     // The WM resized us. Re-cut the XImage to the new size and
                     // tell the core so it can grow its Pixmap; without this the
@@ -543,6 +581,43 @@ bool platform_can_transparent() {
     }
     XCloseDisplay(dpy);
     return ok;
+}
+
+// --- pointer overlay / window management -----------------------------------
+
+static X11Win* current_win() {
+    // create_platform() lives in this TU too; m_state is where the backend keeps
+    // the last created window, which is the shell's.
+    return static_cast<X11Win*>(x11_current_state());
+}
+
+void platform_cursor(int x, int y, int shape) {
+    X11Win* s = current_win();
+    if (!s || !s->dpy) return;
+    x11wm::cursor_overlay_show(s->dpy, x, y, shape);
+}
+
+void platform_cursor_hide() {
+    X11Win* s = current_win();
+    if (!s || !s->dpy) return;
+    x11wm::cursor_overlay_hide(s->dpy);
+}
+
+bool platform_has_cursor_overlay() { return true; }
+
+bool platform_hide_native_cursor() {
+    X11Win* s = current_win();
+    if (!s || !s->dpy) return false;
+    return x11wm::hide_pointer_globally(s->dpy);
+}
+
+void platform_set_work_area(int top, int bottom) { x11wm::set_work_area(top, bottom); }
+
+bool platform_enable_wm() {
+    X11Win* s = current_win();
+    if (!s || !s->dpy) return false;
+    int screen = DefaultScreen(s->dpy);
+    return x11wm::attach(s->dpy, RootWindow(s->dpy, screen), s->win);
 }
 
 }  // namespace xjgui

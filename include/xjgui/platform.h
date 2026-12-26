@@ -5,6 +5,7 @@
 
 #include "xjgui/pixmap.h"
 #include "xjgui/event.h"
+#include "xjgui/cursor.h"
 #include <cstdint>
 
 namespace xjgui {
@@ -81,5 +82,38 @@ bool platform_has_compositor();
 // to try it once. This is the whole test a translucent panel needs; the desktop
 // core additionally consults platform_has_compositor() only to word its log.
 bool platform_can_transparent();
+
+// --- pointer and foreign windows (optional, X11 only) -----------------------
+//
+// The X server draws its own arrow unless it is taken away, and the shell draws
+// a bitmap cursor of its own. Without these two calls you get two pointers: the
+// server's (instant) and the drawn one (as fresh as the last repaint).
+//
+// platform_cursor() puts the shell's cursor into an override-redirect overlay
+// window that floats above every window, so it tracks the pointer at event rate
+// instead of frame rate, and it stays visible over a managed foreign window.
+// A backend without an overlay simply draws nothing here and the core keeps
+// compositing the cursor into its own frame (see Desktop::draw_cursor_now).
+// `shape` is a CursorShape value, passed as int because Xlib's X.h defines a
+// `CursorShape` macro and this header is included both before and after it.
+void platform_cursor(int x, int y, int shape);
+void platform_cursor_hide();
+bool platform_has_cursor_overlay();
+
+// Adopt foreign top-level windows: become the window manager for this display
+// (reparent new clients into XJ380 frames, drag/close/maximize them) and take
+// the server's cursor away from every window we own. Returns false when another
+// window manager already owns the screen — the desktop then keeps running with
+// foreign windows unmanaged rather than fighting for the root window.
+bool platform_enable_wm();
+
+// Take the server's pointer away for the whole display (X11: XFixes). Returns
+// false when the backend has no such mechanism, in which case the per-window
+// blank cursor is all there is.
+bool platform_hide_native_cursor();
+
+// Strips the desktop's own panel occupies. Maximizing a managed window fills
+// only what is left of the screen.
+void platform_set_work_area(int top, int bottom);
 
 }  // namespace xjgui

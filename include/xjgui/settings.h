@@ -46,9 +46,11 @@ void set_dock_visible(bool v);
 bool set_wallpaper(const char* path);
 
 // ~/.config/xjgui/desktop.conf, read once on the first settings() call and
-// rewritten by every mutation.
+// rewritten by every mutation. settings_path() reports the file actually used,
+// so a diagnostic can name it instead of guessing.
 void settings_load();
 bool settings_save();
+std::string settings_path();
 
 // Where imported wallpapers are kept (~/.local/share/xjgui/wallpapers).
 std::string wallpaper_dir();

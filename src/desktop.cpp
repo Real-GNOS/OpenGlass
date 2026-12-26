@@ -20,10 +20,13 @@
 #include "xjgui/colors.h"
 #include "xjgui/theme.h"
 #include "xjgui/settings.h"
+#include "xjgui/platform.h"
 #include "xjgui/config.h"
 #include "xjgui/apps.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <cctype>
 #include <cmath>
@@ -418,8 +421,13 @@ void Desktop::draw_wallpaper() {
         cached_gen = theme_wallpaper_generation();
     }
     if (scaled.width <= 0) return;
-    for (int y = 0; y < scry_ && y < scaled.height; ++y)
-        for (int x = 0; x < scrw_ && x < scaled.width; ++x) screen_.set_pixel(x, y, scaled.get_pixel(x, y) | 0xFF000000u);
+    // The wallpaper is opaque and already screen-sized, so this is a row copy,
+    // not 786k get_pixel/set_pixel pairs per frame. That single change is most of
+    // the drag-latency fix: the desktop re-renders on every motion event.
+    const int rows = std::min(scry_, scaled.height);
+    const int cols = std::min(scrw_, scaled.width);
+    const size_t bytes = (size_t)cols * 4;
+    for (int y = 0; y < rows; ++y) std::memcpy(screen_.row(y), scaled.row(y), bytes);
 }
 
 void Desktop::draw_desktop_icons() {
@@ -995,6 +1003,14 @@ void Desktop::draw_message_box() {
 
 void Desktop::draw_cursor_now() {
     if (mx_ < 0) return;
+    // Backends with an overlay window own the pointer: an override-redirect
+    // window floats above frames and the panel, tracks at event rate, and costs
+    // one XMoveWindow instead of a full-frame composite. Only a backend without
+    // one (offscreen, SDL) falls back to painting the arrow into the frame.
+    if (platform_has_cursor_overlay()) {
+        platform_cursor(mx_, my_, (int)cursor_);
+        return;
+    }
     draw_cursor(screen_, mx_, my_, cursor_);
 }
 
@@ -1305,6 +1321,11 @@ void Desktop::on_event(const Event& e) {
             running_ = false;
             break;
 
+        case EventType::Damaged:
+            // Nothing to do but fall through to the repaint the loop performs:
+            // the damage is already on screen.
+            break;
+
         case EventType::MouseMove: {
             mx_ = e.x;
             my_ = e.y;
@@ -1337,6 +1358,9 @@ void Desktop::on_event(const Event& e) {
                     else if (ly >= w->sheet_h() - 6) cursor_ = CursorShape::Vertical;
                 }
             }
+            // Same reasoning as draw_cursor_now(): with an overlay the pointer
+            // moves here, by one XMoveWindow, instead of waiting for the frame.
+            if (platform_has_cursor_overlay()) platform_cursor(mx_, my_, (int)cursor_);
             break;
         }
 
@@ -1366,6 +1390,26 @@ void Desktop::on_event(const Event& e) {
 void Desktop::run() {
     if (offscreen_ || !win_) return;
     running_ = true;
+
+    // Adopt foreign windows (xterm &c.) instead of letting them pile up in the
+    // top-left corner unmanaged. A failure here is not fatal: another window
+    // manager may already own the screen, in which case its frames are the ones
+    // on screen and XJGUI keeps drawing its own desktop underneath.
+    // Reserve the panel strips so a maximized foreign window stops short of the
+    // dock and the clock instead of painting over them.
+    platform_set_work_area(panel_mode_ ? 0 : top_h(), panel_mode_ ? 0 : dock_h());
+    const bool wm = platform_enable_wm();
+    if (getenv("XJGUI_WM_LOG"))
+        fprintf(stderr, "wm: %s\n", wm ? "managing foreign windows" : "not available (another WM?)");
+    // The server draws its own arrow the instant the pointer moves; ours must
+    // replace it, not chase it.
+    // XFixes takes the server's arrow away display-wide; the per-window blank
+    // cursor already set on our windows is the fallback.
+    const bool hid = platform_hide_native_cursor();
+    if (getenv("XJGUI_WM_LOG"))
+        fprintf(stderr, "cursor: server pointer %s\n", hid ? "hidden (XFixes)" : "blanked per-window only");
+    platform_cursor_hide();
+    if (platform_has_cursor_overlay() && mx_ >= 0) platform_cursor(mx_, my_, (int)cursor_);
 
     // Event-driven redraw. The desktop used to re-render and re-upload the whole
     // screen every 16 ms whether or not anything had changed, which cost ~28% of

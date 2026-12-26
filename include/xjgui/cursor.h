@@ -3,6 +3,14 @@
 
 #pragma once
 
+// X11's X.h ships a pile of single-word macros in its "do not use" section, and
+// `CursorShape` is one of them (`#define CursorShape 0`). Anything that includes
+// Xlib before this header would otherwise turn the enum below into `enum class 0`.
+// Undefine the few that collide; Xlib itself never reads them.
+#ifdef CursorShape
+#undef CursorShape
+#endif
+
 #include "xjgui/pixmap.h"
 
 namespace xjgui {

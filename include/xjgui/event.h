@@ -16,6 +16,10 @@ enum class EventType {
     MouseUp,
     MouseMove,
     Resize,
+    // Something uncovered part of the window (another window moved away, the
+    // pointer overlay slid off it). Redraw; it is not input. Named Damaged
+    // because X.h defines `Expose` as a macro.
+    Damaged,
 };
 
 // Portable input event. The platform backend translates its native event type
