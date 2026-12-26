@@ -196,6 +196,15 @@ typedef void (*XApiNotifyPrcor)(uint64_t notification_id, uint64_t action_id);
 
 namespace xskkpi {
 
+// XWINDOW_STATE_* bits returned by XAPI_WINDOW_CONTROL(XWINDOW_QUERY). XJ380's
+// xwindow_control.h defines the same values; they are repeated here because the
+// dispatcher must answer without the application's header.
+constexpr uint64_t XWIN_STATE_MAXIMIZED = 1;
+constexpr uint64_t XWIN_STATE_CLIENT_DECORATED = 2;
+constexpr uint64_t XWIN_STATE_RESIZING = 4;
+constexpr uint64_t XWIN_STATE_MOVING = 8;
+constexpr uint64_t XWIN_STATE_FULLSCREEN = 16;
+
 constexpr uint64_t kXapiFirst = 7381;
 constexpr uint64_t kXapiLast = 7523;
 
@@ -306,6 +315,9 @@ enum Number : uint64_t {
     XAPI_SET_SCROLL_BAR_POSITION = 7470,
     XAPI_GET_SYSTEM_STATS = 7472,
     XAPI_CAPTURE_SCREEN = 7473,
+
+    // P4.x additive window control (xwindow_control.h)
+    XAPI_WINDOW_CONTROL = 7510,
 
     // P3.6.2 notifications (delivered through the desktop's own notifier)
     XAPI_NOTIFY_SEND = 7465,
@@ -452,5 +464,21 @@ void xapi_RefreshPartWindow(HDLE handle, uint32_t x1, uint32_t y1, uint32_t x2, 
 void xapi_Button(HDLE handle, uint32_t x, uint32_t y, uint64_t CRLid, char* text);
 void xapi_DeleteButton(HDLE handle, uint64_t CRLid);
 void xapi_PutSwitch(HDLE handle, uint32_t x, uint32_t y, uint64_t status, uint64_t CRLid);
+
+// --- text input boxes ------------------------------------------------------
+//
+// An editable field: Put returns its control id (0 for a bad window, as XJ380
+// does), Get copies the current text into the caller's buffer, Delete removes
+// it. While a field has focus it owns keystrokes; Enter and Escape are passed
+// through so the application can submit or cancel.
+uint64_t xapi_PutTextInputBox(HDLE handle, uint64_t x, uint64_t y, uint64_t width, char* text);
+void xapi_GetTextInputBox(uint64_t id, char* text);
+void xapi_DeleteTextInputBox(uint64_t id);
+
+// --- additive window control ----------------------------------------------
+//
+// (handle, operation, argument) -> nonnegative state, or -errno. See
+// xwindow_control.h for the operation table.
+int64_t xapi_WindowControl(HDLE handle, uint32_t operation, uint32_t argument);
 void xapi_SetSwitch(HDLE handle, uint64_t CRLid, uint64_t status);
 }  // extern "C"

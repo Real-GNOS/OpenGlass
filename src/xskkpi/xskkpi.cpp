@@ -151,6 +151,10 @@ const char* number_name(uint64_t n) {
         case XAPI_SEND_APP_MSG: return "XAPI_SEND_APP_MSG";
         case XAPI_NOTIFY_SEND: return "XAPI_NOTIFY_SEND";
         case XAPI_NOTIFY_SET_PROCOR: return "XAPI_NOTIFY_SET_PROCOR";
+        case XAPI_PUT_TEXT_INBOX: return "XAPI_PUT_TEXT_INBOX";
+        case XAPI_GET_TEXT_INBOX: return "XAPI_GET_TEXT_INBOX";
+        case XAPI_DEL_TEXT_INBOX: return "XAPI_DEL_TEXT_INBOX";
+        case XAPI_WINDOW_CONTROL: return "XAPI_WINDOW_CONTROL";
         case XAPI_SLEEP: return "XAPI_SLEEP";
         case XAPI_RUN: return "XAPI_RUN";
         case XAPI_RUN_ARGS: return "XAPI_RUN_ARGS";
@@ -192,9 +196,6 @@ const char* number_name(uint64_t n) {
         case XAPI_DELETE_BUTTON: return "XAPI_DELETE_BUTTON";
         case XAPI_REG_RB_MENU: return "XAPI_REG_RB_MENU";
         case XAPI_URG_RB_MENU: return "XAPI_URG_RB_MENU";
-        case XAPI_PUT_TEXT_INBOX: return "XAPI_PUT_TEXT_INBOX";
-        case XAPI_GET_TEXT_INBOX: return "XAPI_GET_TEXT_INBOX";
-        case XAPI_DEL_TEXT_INBOX: return "XAPI_DEL_TEXT_INBOX";
         case XAPI_PUT_SWITCH: return "XAPI_PUT_SWITCH";
         case XAPI_SET_SWITCH: return "XAPI_SET_SWITCH";
         case XAPI_DEL_SWITCH: return "XAPI_DEL_SWITCH";

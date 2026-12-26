@@ -18,6 +18,7 @@ HDLE g_win = nullptr;
 int g_clicks = 0;
 int g_ticks = 0;
 uint64_t g_notify = 0;
+uint64_t g_box = 0;
 XAPIT_DirNode* g_entries = nullptr;
 int32_t g_entry_count = 0;
 
@@ -74,11 +75,21 @@ void draw() {
     xapi_DrawRect(g_win, 14, 174, 446, 174, kLine, true);
     xapi_DrawText(g_win, 14, 180, (char*)"/proc", 10, kDim);
     int shown = 0;
-    for (int32_t i = 0; i < g_entry_count && shown < 5; ++i) {
+    for (int32_t i = 0; i < g_entry_count && shown < 3; ++i) {
         std::snprintf(buf, sizeof(buf), "%s%s", g_entries[i].filename,
                       g_entries[i].filetype == 1 ? "/" : "");
-        xapi_DrawText(g_win, 24, 198 + shown * 17, buf, 10, kInk);
+        xapi_DrawText(g_win, 24, 196 + shown * 16, buf, 10, kInk);
         ++shown;
+    }
+
+    // Text field: the control draws itself, and GetTextInputBox is how an
+    // XJ380 application reads what the user typed.
+    xapi_DrawText(g_win, 14, 252, (char*)"text field", 10, kDim);
+    if (g_box) {
+        char typed[256] = {0};
+        xapi_GetTextInputBox(g_box, typed);
+        std::snprintf(buf, sizeof(buf), "get -> %zu B", std::strlen(typed));
+        xapi_DrawText(g_win, 250, 112, buf, 10, kDim);
     }
 
     xapi_RefreshWindow(g_win);
@@ -147,6 +158,10 @@ int main(int argc, char** argv) {
     note.action1_text = (char*)"Show";
     note.action1_id = 8;
     g_notify = xapi_SendNotification(&note);
+
+    // A text field with initial content. Click it, type, and the label above
+    // shows the read-back.
+    g_box = xapi_PutTextInputBox(g_win, 78, 250, 200, (char*)"type here");
 
     draw();
 

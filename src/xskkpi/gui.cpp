@@ -31,12 +31,17 @@ namespace {
 using xjgui::Pixmap;
 
 struct Control {
-    enum Kind { Button, Switch, VScroll, HScroll } kind;
+    enum Kind { Button, Switch, VScroll, HScroll, TextInput } kind;
     int x, y, w, h;
     uint64_t id;
     std::string text;
     bool on;
     int position;
+    // TextInput only: XJ380 keeps a byte cursor inside a 255-byte buffer and
+    // scrolls the text horizontally rather than wrapping.
+    size_t cursor = 0;
+    bool focused = false;
+    static constexpr size_t kMaxText = 255;
 };
 
 struct WindowState {
@@ -88,6 +93,33 @@ void draw_controls(WindowState* st, Pixmap& c) {
                                                        10);
                 }
                 break;
+            case Control::TextInput: {
+                const uint32_t ink = from_rgb(0x1B1E23);
+                const uint32_t edge = from_rgb(k.focused ? 0x2D7FF9 : 0xB8C0CC);
+                xjgui::kfill_rect(c, k.x, k.y, k.x + k.w - 1, k.y + k.h - 1, from_rgb(0xFFFFFF));
+                // Border: two 1px passes make focus visible without a second colour.
+                xjgui::kframe_rect(c, k.x, k.y, k.x + k.w - 1, k.y + k.h - 1, edge);
+                if (k.focused)
+                    xjgui::kframe_rect(c, k.x + 1, k.y + 1, k.x + k.w - 2, k.y + k.h - 2, edge);
+
+                const xjgui::Font* font = xjgui::default_font();
+                const int pad = 5;
+                const int inner = k.w - 2 * pad;
+                // Scroll so the cursor stays inside the field, which is how the
+                // XJ380 component behaves with long text in a narrow box.
+                int before = k.cursor ? font->measure(k.text.c_str(), 10, k.cursor) : 0;
+                int view = 0;
+                if (before > inner) view = before - inner;
+                font->render_text(c, k.x + pad - view, k.y + (k.h - 14) / 2, k.text.c_str(), ink,
+                                  10);
+                if (k.focused) {
+                    const int cx = k.x + pad + before - view;
+                    const int caret_h = 14;
+                    xjgui::kfill_rect(c, cx, k.y + (k.h - caret_h) / 2, cx,
+                                      k.y + (k.h + caret_h) / 2 - 1, from_rgb(0x1B1E23));
+                }
+                break;
+            }
             case Control::VScroll:
             case Control::HScroll: {
                 const bool v = k.kind == Control::VScroll;
@@ -106,6 +138,54 @@ void draw_controls(WindowState* st, Pixmap& c) {
             }
         }
     }
+}
+
+// The focused text field of a window, if any. focus_of() also clears the focus
+// of every other field, because two carets in one window is a bug.
+Control* focused_input(WindowState* st) {
+    for (auto& k : st->controls)
+        if (k.kind == Control::TextInput && k.focused) return &k;
+    return nullptr;
+}
+
+void focus_input(WindowState* st, Control* target) {
+    for (auto& k : st->controls)
+        if (k.kind == Control::TextInput) k.focused = (&k == target);
+}
+
+// One key press inside a text field. Returns true when the field consumed it,
+// which is XJ380's behaviour: the component owns the keystroke and the
+// application reads the text back with GetTextInputBox.
+bool edit_input(Control* k, int key) {
+    const size_t len = k->text.size();
+    switch (key) {
+        case xjgui::KEY_LEFT:
+            if (k->cursor > 0) --k->cursor;
+            return true;
+        case xjgui::KEY_RIGHT:
+            if (k->cursor < len) ++k->cursor;
+            return true;
+        case xjgui::KEY_HOME: k->cursor = 0; return true;
+        case xjgui::KEY_END: k->cursor = len; return true;
+        case xjgui::KEY_BACKSPACE:
+            if (k->cursor > 0) {
+                k->text.erase(k->cursor - 1, 1);
+                --k->cursor;
+            }
+            return true;
+        case xjgui::KEY_DELETE:
+            if (k->cursor < len) k->text.erase(k->cursor, 1);
+            return true;
+        case xjgui::KEY_ENTER:
+        case xjgui::KEY_ESC: return false;  // the application decides what they mean
+        default: break;
+    }
+    if (key >= 0x20 && key < 0x7F && len < Control::kMaxText) {
+        k->text.insert(k->cursor, 1, (char)key);
+        ++k->cursor;
+        return true;
+    }
+    return false;
 }
 
 Control* control_at(WindowState* st, int x, int y) {
@@ -302,6 +382,88 @@ uint64_t gui_call(uint64_t n, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4
             st->controls.push_back(k);
             return 0;
         }
+        case XAPI_PUT_TEXT_INBOX: {
+            // xapi_PutTextInputBox(handle, x, y, width, text) -> id
+            WindowState* st = state_of(a1);
+            if (!st) return 0;  // XJ380 returns 0, not an errno, for a bad window
+            int width = (int)a4;
+            if (width <= 0) width = 180;              // TEXT_INPUT_BOX_DEFAULT_WIDTH
+            if (width < 24) width = 24;               // TEXT_INPUT_BOX_MIN_WIDTH
+            Control k{};
+            k.kind = Control::TextInput;
+            k.x = (int)a2;
+            k.y = (int)a3;
+            k.w = width;
+            k.h = 24;                                  // TEXT_INPUT_BOX_HEIGHT
+            k.id = g_next_id++;
+            if (a5) {
+                const char* src = (const char*)a5;
+                size_t n = std::strlen(src);
+                if (n > Control::kMaxText) n = Control::kMaxText;
+                k.text.assign(src, n);
+            }
+            k.cursor = k.text.size();
+            st->controls.push_back(k);
+            st->win->mark_dirty();
+            return st->controls.back().id;
+        }
+        case XAPI_GET_TEXT_INBOX: {
+            // xapi_GetTextInputBox(id, buffer) -> 1/0
+            char* dst = (char*)a2;
+            if (!dst) return 0;
+            for (auto& kv : registry()) {
+                WindowState* st = kv.second;
+                if (!st) continue;
+                for (const Control& k : st->controls) {
+                    if (k.kind == Control::TextInput && k.id == a1) {
+                        std::memcpy(dst, k.text.c_str(), k.text.size() + 1);
+                        return 1;
+                    }
+                }
+            }
+            return 0;
+        }
+        case XAPI_DEL_TEXT_INBOX: {
+            for (auto& kv : registry()) {
+                WindowState* st = kv.second;
+                if (!st) continue;
+                for (size_t i = 0; i < st->controls.size(); ++i) {
+                    if (st->controls[i].kind == Control::TextInput && st->controls[i].id == a1) {
+                        st->controls.erase(st->controls.begin() + (long)i);
+                        st->win->mark_dirty();
+                        return 1;
+                    }
+                }
+            }
+            return 0;
+        }
+        case XAPI_WINDOW_CONTROL: {
+            // Additive ABI: (handle, operation, argument) -> state or -errno.
+            // Answer only what this backend can actually do; an app that probes
+            // a capability must be able to tell that we cannot.
+            const uint64_t op = a2, arg = a3;
+            switch (op) {
+                case 0: {  // XWINDOW_QUERY
+                    WindowState* st = state_of(a1);
+                    if (!st) return (uint64_t)(int64_t)-EINVAL;
+                    // Client decorated: XJGUI paints the frame itself. Not
+                    // maximized, not resizing/moving, not fullscreen.
+                    return XWIN_STATE_CLIENT_DECORATED;
+                }
+                case 13:  // XWINDOW_FULLSCREEN_CAPABILITIES (handle may be 0)
+                    return 0;  // no fullscreen: clients must not advertise it
+                case 7:   // XWINDOW_POINTER_CAPABILITIES
+                    return 0;  // no pointer lock
+                case 10:  // XWINDOW_POINTER_STATUS
+                    return 0;  // never locked
+                default: break;
+            }
+            if (arg != 0) return (uint64_t)(int64_t)-EINVAL;  // spec: arg must be zero
+            // MOVE/RESIZE/MINIMIZE/MAXIMIZE/RESTORE/ACTIVATE/FULLSCREEN/…:
+            // xjgui::Window has no such requests, and pretending otherwise
+            // would leave a window that believes it is maximized.
+            return (uint64_t)(int64_t)-ENOTSUP;
+        }
         case XAPI_DELETE_BUTTON: {
             WindowState* st = state_of(a1);
             if (!st) return fail(EINVAL);
@@ -392,7 +554,12 @@ int pump() {
                 case xjgui::EventType::MouseDown: {
                     Control* k = control_at(st, e.x, e.y);
                     if (k && k->id) {
-                        if (k->kind == Control::Switch) k->on = !k->on;
+                        if (k->kind == Control::TextInput) {
+                            focus_input(st, k);
+                            st->win->mark_dirty();
+                        } else if (k->kind == Control::Switch) {
+                            k->on = !k->on;
+                        }
                         deliver(st, MSG_CRL, (uint64_t)k->id, (uint64_t)(k->on ? 1 : 0));
                         ++delivered;
                     } else {
@@ -411,6 +578,16 @@ int pump() {
                     ++delivered;
                     break;
                 case xjgui::EventType::KeyDown: {
+                    // A focused text field eats the keystroke, exactly as the
+                    // XJ380 component does; Enter and Escape fall through so the
+                    // application still sees them and can submit or cancel.
+                    if (Control* box = focused_input(st)) {
+                        if (edit_input(box, e.key)) {
+                            st->win->mark_dirty();
+                            ++delivered;
+                            break;
+                        }
+                    }
                     // MSG_CHAR carries one byte; anything outside printable
                     // ASCII is reported as MSG_SPCHAR with the keysym, which is
                     // how XJ380 distinguishes "text" from "key".

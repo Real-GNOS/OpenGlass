@@ -219,6 +219,27 @@ void xapi_RefreshPartWindow(HDLE handle, uint32_t x1, uint32_t y1, uint32_t x2, 
     enter_syscall(XAPI_REFRESH_PART_WINDOW, (uint64_t)handle, x1, y1, x2, y2, 0);
 }
 
+// --- text input boxes ------------------------------------------------------
+
+uint64_t xapi_PutTextInputBox(HDLE handle, uint64_t x, uint64_t y, uint64_t width, char* text) {
+    return enter_syscall(XAPI_PUT_TEXT_INBOX, (uint64_t)handle, x, y, width, (uint64_t)text, 0);
+}
+
+void xapi_GetTextInputBox(uint64_t id, char* text) {
+    enter_syscall(XAPI_GET_TEXT_INBOX, id, (uint64_t)text, 0, 0, 0, 0);
+}
+
+void xapi_DeleteTextInputBox(uint64_t id) {
+    enter_syscall(XAPI_DEL_TEXT_INBOX, id, 0, 0, 0, 0, 0);
+}
+
+// --- additive window control ----------------------------------------------
+
+int64_t xapi_WindowControl(HDLE handle, uint32_t operation, uint32_t argument) {
+    return (int64_t)enter_syscall(XAPI_WINDOW_CONTROL, (uint64_t)handle, operation, argument, 0, 0,
+                                  0);
+}
+
 // --- controls -------------------------------------------------------------
 
 void xapi_Button(HDLE handle, uint32_t x, uint32_t y, uint64_t CRLid, char* text) {

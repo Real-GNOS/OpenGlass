@@ -118,6 +118,30 @@ Nothing in the source. What has to change is the **runtime contract**:
 `GET_TASK_LIST` reads `/proc` — `comm` for the name, `stat` fields 2… for state and
 `utime+stime`, `rss × 4096` for RSS, `status` for `PPid`.
 
+### Text input boxes (`gui.cpp`)
+`XAPI_PUT_TEXT_INBOX`, `GET_TEXT_INBOX`, `DEL_TEXT_INBOX` — a real editable
+field, matching the XJ380 component: `24 px` tall, default width `180` (`min 24`),
+`255`-byte buffer, byte cursor, horizontal scroll instead of wrapping, and
+`Put` returns the control id (`0` for a bad window, exactly as the kernel does).
+
+While a field has focus it **owns** keystrokes — printable bytes insert at the
+cursor, Backspace/Delete/Left/Right/Home/End edit, and the application reads the
+result with `GetTextInputBox` instead of seeing `MSG_CHAR`. `Enter` and `Escape`
+are passed through as `MSG_SPCHAR` so a caller can still submit or cancel. The
+kernel adds `12,27` to the coordinates when a server frame exists; here the field
+is positioned in client coordinates and needs no correction.
+
+### Additive window control (`gui.cpp`)
+`XAPI_WINDOW_CONTROL` (`xwindow_control.h`), answered as capability, not as
+wishes:
+
+| Operation | Result |
+|---|---|
+| `QUERY` | `XWINDOW_STATE_CLIENT_DECORATED` (2) — XJGUI paints the frame; never claims maximized/moving/fullscreen |
+| `FULLSCREEN_CAPABILITIES`, `POINTER_CAPABILITIES`, `POINTER_STATUS` | `0` — clients must not advertise what does not exist |
+| `MOVE`, `RESIZE`, `MINIMIZE`, `MAXIMIZE`, `RESTORE`, `ACTIVATE`, `FULLSCREEN`, `UNFULLSCREEN`, `POINTER_LOCK/RELEASE` with `arg==0` | `-ENOTSUP`: `xjgui::Window` has no such request, and a window that believes it is maximized is worse than one that knows it is not |
+| any operation with `arg != 0` | `-EINVAL`, per the ABI's own rule |
+
 ### Notifications (`notify.cpp`) — through the notifier Linux already has
 `XAPI_NOTIFY_SEND`, `XAPI_SET_NOTIFY_PROCOR`, `XAPI_SEND_APP_MSG`.
 The request is handed to **`notify-send`** (libnotify), which is preinstalled on
@@ -179,13 +203,13 @@ All of these return `-ENOSYS` and increment `stats().unsupported`:
 | Animations | `7487..7490` |
 | Image formats | `DRAW_BMP/PNG/SVG/FA`, `DRAW_PICTURE`, `GET_PIC_SIZE`, `LOAD_PICTURE` |
 | Screen capture | `CAPTURE_SCREEN 7473` |
-| App inbox | `PUT_TEXT_INBOX`, `GET_TEXT_INBOX`, `DEL_TEXT_INBOX` |
+| Right-button menus | `REG_RB_MENU`, `URG_RB_MENU` — a context menu is the app's own drawing today |
 | Rights & permissions | `LIFT/GET/REQUEST_PERMISSIONS`, `SPAWN_INHERITED`, `QUERY/REQUEST_FILE_ACCESS`, `REQUEST_SPECIAL_PERMISSION` |
-| Misc | `SET_SECRET`, `WINDOW_CONTROL 7510`, `DRAW_CHECKBOX 7522`, `GET_CHECKBOX 7523` |
+| Misc | `SET_SECRET`, `DRAW_CHECKBOX 7522`, `GET_CHECKBOX 7523` |
 
-`WINDOW_CONTROL` is the one worth doing next: it is an *additive* ABI
-(`xapi_WindowControl(handle, op, arg)`) used by newer XJ380 apps to toggle client
-decoration, so implementing it means older screens get frames without a rebuild.
+`REG_RB_MENU`/`URG_RB_MENU` are the next useful pair: XJ380 owns the context menu
+in its shell, while here the application has to draw one — the ABI needs
+`MSG_RBUTTON` delivery plus a popup surface, both of which XJGUI already has.
 
 ## 6. Verifying
 
@@ -201,7 +225,7 @@ every file call round-trips through `/tmp`, `/proc` enumeration finds the test
 process, and the two gap calls return exactly `-ENOSYS` with the counters agreeing.
 
 ```sh
-./build/tests/xsk_header_compat --headless   # libxsk alone: headers + notify
+./build/tests/xsk_header_compat   # libxsk alone: window, text box, window control, notify
 ```
 
 Set `XSKKPI_TRACE=1` to print each unsupported number once, `XSKKPI_TRACE=2` for
