@@ -111,10 +111,31 @@ else()
     message(STATUS "XJGUI backend: stub")
 endif()
 
+# XSKKPI: the XJ380 API compatibility layer (xapi_* -> Linux syscalls + XJGUI).
+option(XJGUI_BUILD_XSKKPI "Build the XSKKPI XJ380 API compatibility layer" ON)
+if(XJGUI_BUILD_XSKKPI)
+    add_library(xskkpi STATIC
+        src/xskkpi/xskkpi.cpp
+        src/xskkpi/console.cpp
+        src/xskkpi/fs.cpp
+        src/xskkpi/proc.cpp
+        src/xskkpi/sys.cpp
+        src/xskkpi/gui.cpp
+        src/xskkpi/xapi_c.cpp)
+    target_link_libraries(xskkpi PUBLIC xjgui)
+    target_include_directories(xskkpi PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+    target_compile_features(xskkpi PUBLIC cxx_std_17)
+endif()
+
 # The desktop environment, the dock and the applications.
 option(XJGUI_BUILD_APPS "Build the XJGUI desktop, dock and applications" ON)
 if(XJGUI_BUILD_APPS)
     add_subdirectory(apps)
+endif()
+
+if(XJGUI_BUILD_XSKKPI)
+    add_subdirectory(tests)
 endif()
 
 option(XJGUI_BUILD_EXAMPLES "Build XJGUI examples" ON)

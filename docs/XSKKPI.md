@@ -1,0 +1,167 @@
+# XSKKPI — the XJ380 API on top of Linux syscalls
+
+XSKKPI is the layer that lets an XJ380 application run **unmodified** on Linux/X11
+with XJGUI as its window system. It is not a re-implementation of the programs and
+not a re-port of each app's drawing code: it implements the ABI they already call.
+
+```
+    XJ380 app  (calc / xjver / picturer / taskmgr …)
+        │  xapi_CreateWindow(), xapi_DrawRect(), xapi_ReadFile() …
+        ▼
+    libxskkpi.a
+        │  enter_syscall(n, a1..a6)      ← the only symbol replaced
+        ├─ n in 7381..7523 ──► XAPI handler ──► Linux syscall + XJGUI
+        └─ any other n     ──► syscall(n, …) forwarded verbatim to Linux
+        ▼
+    Linux x86-64 kernel  +  X11 (through XJGUI's X11 backend)
+```
+
+## 1. Why this is possible at all
+
+Three properties of XJ380 made a compatibility layer cheaper than a port:
+
+| # | Fact | Consequence |
+|---|------|-------------|
+| 1 | XJ380 apps touch the kernel through **one** symbol, `enter_syscall`, in `user/xapi/libsys.cpp` — an inline `syscall` with `rax` = number, args in `rdi/rsi/rdx/r10/r8/r9` | Interposing one function intercepts everything |
+| 2 | That register order is **identical** to Linux x86-64 `syscall` | No argument shuffling: forwarding is `syscall(n, a1..a6)` |
+| 3 | XJ380's `SYS_*` numbers are **copied from Linux** (`read 0`, `write 1`, `open 2`, `mmap 9`, `fork 57`, `execve 59`, `exit 60`, `getdents64 217`, `openat 257` …) | POSIX half needs **no per-call translation table at all** |
+
+So XSKKPI is a demultiplexer, not an emulator:
+
+```
+enter_syscall(n, …)
+  n ∈ [7381, 7523]  → XAPI handler    (real work: Linux syscalls + XJGUI)
+  otherwise         → syscall(n, …)   (Linux answers, unchanged)
+```
+
+Requests with no honest Linux counterpart (power actions, the installer, IME, screen
+capture, dialogs owned by a desktop shell) return **`-ENOSYS`** and are counted, so
+the gap list is measurable rather than hidden.
+
+## 2. Building and linking
+
+```sh
+cmake -S . -B build -DXJGUI_BACKEND=x11 -DXJGUI_BUILD_XSKKPI=ON
+make -C build -j8
+```
+
+Produces `libxskkpi.a`, `build/apps/xskkpi-demo`, `build/tests/xskkpi_selftest`.
+
+Linking rules:
+
+* Link `xskkpi` **instead of** XJ380's `user/xapi` — never both. `xapi_*` and
+  `enter_syscall` would be defined twice.
+* `libxskkpi.a` depends on `xjgui` (PUBLIC), so `target_link_libraries(app PRIVATE
+  xskkpi)` is enough; the include path `include/` comes with it.
+* An XJ380 app keeps its own `#include`s (`libsys.h`, `xguiapi.h`) — only the `.cpp`
+  files of `user/xapi` are dropped from the build.
+
+## 3. Porting an app: what changes
+
+Nothing in the source. What has to change is the **runtime contract**:
+
+1. **Entry point** — XJ380 apps are entered by the kernel with a window already
+   created. On Linux, `main()` runs and the app calls `xapi_CreateWindow()` itself
+   (see `apps/xskkpi-demo/main.cpp`).
+2. **Message delivery** — the kernel used to have a message thread. Here messages
+   are pumped in-process by `xskkpi::pump()`, which `xapi_Sleep()` also drives, so a
+   normal `while (running) { xapi_Sleep(16); }` loop keeps working.
+3. **Cursor coordinate origin** — `MSG_LBUTTONDOWN`/`MSG_LBUTTON` carry window-local
+   coordinates; the XJGUI side already subtracts the decoration, so no
+   `-decoration_height` fudge is needed.
+
+## 4. What is implemented
+
+### Console (`console.cpp`)
+`XAPI_OUTPUT` `XAPI_PRINTLINE` `XAPI_PRINTF` `XAPI_ENDLINE` → `write(1, …)`;
+`XAPI_OUTPUT_SERIAL` → `write(2, …)`; `XAPI_GETCH` single-byte read;
+`XAPI_INPUT` line read into `(dst, cap)`.
+
+### Files (`fs.cpp`) — path-based, like XJ380
+`OPEN_FILE` (whole file into `XFILE{length,buffer,path}`), `CLOSE_FILE`,
+`READ_FILE`/`WRITE_FILE` (`openat` + `pread64`/`pwrite64` + `close`),
+`CREATE_FILE` (with `O_TRUNC`), `MAKEDIR` (`mkdirat 0755`),
+`REMOVEDIR` (`unlinkat AT_REMOVEDIR`), `DELETE_FILE`, `RENAME_FILE` (`renameat`),
+`SEARCH_FILE` (`opendir/readdir/stat` → `XAPIT_DirNode[]`), `SEARCH_FILE_FREEM`.
+`filetype`: 1 directory, 2 char/block device, 3 fifo/socket, 0 regular file.
+
+### Processes (`proc.cpp`)
+`FORK`/`EXECVE` forwarded; `RUN`, `RUN_ARGS`, `RUN_ENV` = `fork`+`execve`;
+`KILL_PROCESS` = `kill(pid, SIGTERM)`; `SLEEP` = `nanosleep` + `pump()`;
+`GET_TASK_LIST` reads `/proc` — `comm` for the name, `stat` fields 2… for state and
+`utime+stime`, `rss × 4096` for RSS, `status` for `PPid`.
+
+### Machine and identity (`sys.cpp`)
+`GET_VERSION` → `"XJGUI 1.0 (XSKKPI) Linux <release>"`, `GET_TIME` (monotonic ms),
+`GET_TIME_NANO`, `GET_TIME_X` → `XTimeX{year,month,day,hour,minute,second,weekday,millisecond}`
+(local time), `GET_CPU_MODEL` (cached `/proc/cpuinfo`), `GET_MEMORY_SIZE`
+(`sysinfo × mem_unit`), `GET_SYSTEM_STATS` (`/proc/stat` jiffies + cpu count + RAM),
+`GET_CURRENT_USER` (`getpwuid`; `user_type` 0 for uid 0 else 1), `ENVIRONMENT`
+(`K=V\n` serialisation), `BROKEN` → stderr.
+
+### Windows, drawing, controls (`gui.cpp`)
+`CREATE_WINDOW` (no size ⇒ 640×480, no title ⇒ "XJ380"), `SET_WINDOW_TITLE`,
+`CLOSE_WINDOW`, `GET_WIN_SZIE`, `SET_MSH_PROCOR`; `DRAW_POINT/LINE/RECT/RECT_FILL/
+CIRCLE/CIRCLE_FILL/TEXT/TEXT_SW`, `CALC_TEXT_WIDTH`; `READBUFFER`/`WRITEBUFFER`
+(4 bpp, row by row); `REFRESH_WINDOW`, `REFRESH_PART_WINDOW` (draw controls, then
+`mark_dirty()` + `present()`); controls `BUTTON`, `DELETE_BUTTON`, `PUT_SWITCH`,
+`SET_SWITCH`, `PUT_*_SCROLL_BAR`, `SET_SCROLL_BAR_POSITION`.
+
+Two ABI details that bite:
+
+* `DrawRect(x1,y1,x2,y2)` is **inclusive** on both corners in XJ380. XJGUI's
+  `kfill_rect`/`kframe_rect` are the inclusive variants — use those, not
+  `fill_rect`/`rect`.
+* XJ380 colours are `0xRRGGBB`; XJGUI pixels are `0xAABBGGRR`. Every colour goes
+  through `from_rgb()`, otherwise light fills render pink.
+
+### Messages, as XJ380 defined them
+`Quit`→`MSG_CLOSE`; `MouseDown`→`MSG_CRL` if a control is hit (`hData`=id,
+`lData`=on) else `MSG_LBUTTONDOWN` + `MSG_LBUTTON`; `MouseUp`→`MSG_LBUTTONUP`;
+`MouseMove`→`MSG_MOVE`; printable key→`MSG_CHAR` (`lData`=char), other→`MSG_SPCHAR`
+(`hData`=keysym); `KeyUp`→`MSG_KEYUP`; `Resize`→`MSG_RESIZE`. This matches how
+`user/calc/calc.rs` decodes them (`MSG_LBUTTON => button_id_at(h, l)`,
+`MSG_CHAR => l`).
+
+## 5. What is deliberately missing
+
+All of these return `-ENOSYS` and increment `stats().unsupported`:
+
+| Area | Numbers |
+|------|---------|
+| Dialogs owned by a desktop shell | `FILE_DIALOG 7450` |
+| Power / user / session | `POWER_ACTION`, `USER_*`, `SEND_APP_MSG` |
+| IME | `7474..7485` |
+| Animations | `7487..7490` |
+| Image formats | `DRAW_BMP/PNG/SVG/FA`, `DRAW_PICTURE`, `GET_PIC_SIZE`, `LOAD_PICTURE` |
+| Screen capture | `CAPTURE_SCREEN 7473` |
+| Inbox / notifications | `PUT_TEXT_INBOX`, `NOTIFY_*` |
+| Rights & permissions | `LIFT/GET/REQUEST_PERMISSIONS`, `SPAWN_INHERITED`, `QUERY/REQUEST_FILE_ACCESS`, `REQUEST_SPECIAL_PERMISSION` |
+| Misc | `SET_SECRET`, `WINDOW_CONTROL 7510`, `DRAW_CHECKBOX 7522`, `GET_CHECKBOX 7523` |
+
+`WINDOW_CONTROL` is the one worth doing next: it is an *additive* ABI
+(`xapi_WindowControl(handle, op, arg)`) used by newer XJ380 apps to toggle client
+decoration, so implementing it means older screens get frames without a rebuild.
+
+## 6. Verifying
+
+```sh
+./build/tests/xskkpi_selftest          # no display required
+Xvfb :17 -screen 0 1024x768x24 &
+DISPLAY=:17 ./build/apps/xskkpi-demo   # then click / press q
+```
+
+The self-test asserts both halves of the demultiplexer: `enter_syscall(39)` equals
+`getpid()` (POSIX path untouched), `close(9999)` yields `-EBADF` (errno survives),
+every file call round-trips through `/tmp`, `/proc` enumeration finds the test
+process, and the two gap calls return exactly `-ENOSYS` with the counters agreeing.
+
+Set `XSKKPI_TRACE=1` to print each unsupported number once, `XSKKPI_TRACE=2` for
+every call. `xskkpi::stats_dump(FILE*)` prints the audit line the demo prints on exit:
+
+```
+xskkpi: 29 calls | 3 forwarded to Linux | 24 XAPI handled (0 GUI) | 2 unsupported
+```
+
+That triple is the porting scoreboard: `unsupported` reaching zero for the numbers
+an app actually uses is the definition of "this app is fully served".
