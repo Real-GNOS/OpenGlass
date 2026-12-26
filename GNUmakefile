@@ -2,6 +2,10 @@
 # behave the way people expect in a checkout. CMake remains the source of truth:
 # every target here just calls it.
 #
+# This file is named GNUmakefile on purpose. GNU make reads it before Makefile,
+# and CMake never generates that name, so a stray `cmake .` cannot replace it.
+# It would otherwise write its own build rules over this file.
+#
 # Configure with the layer attached so one install gives you the toolkit, its
 # .pc file and libxsk together:
 #

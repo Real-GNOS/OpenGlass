@@ -74,7 +74,7 @@ XJGUI 侧的 `XApp` 枚举（`include/xjgui/apps.h`）已经预留了 `XAPP_PROC
 3. **键码不是 ASCII。** XJGUI 的 `Event::key` 是 X keysym（`include/xjgui/event.h` 有 `KEY_ENTER/KEY_BACKSPACE/KEY_ESC`），XJ380 的 `MSG_CHAR` 直接给字符。ASCII 部分一致，特殊键要按 keysym 判断。
 4. **固定尺寸布局要缩放。** 桌面会按屏幕把窗口尺寸从 1280×768 基线缩放（`xapp_default_size`），所以按 380×480 手写的布局在小屏上会被压到 320×420。做法：先把布局画进 380×480 的离屏 `Pixmap`，再 `resize_png` 到内容矩形；命中测试反向缩放 `x * CW / width`。**不要**给每个坐标手乘系数。
 5. **注册。** `apps/common/xjgui_app.h` 加三个声明 → `apps/common/app_shell.cpp` 的 `kContent[]` 加一行 → `apps/CMakeLists.txt` 加 `.cpp` 与 `xjgui_app(xdesktop-<name> <name>/main.cpp)` → `apps/<name>/main.cpp` 一行 `run_standalone`。
-6. **两种运行方式都要截图验收**：`./build/apps/xdesktop-<name>`（独立窗口）和 `xdesktopcore --menu --png`（开始菜单里能点）。
+6. **两种运行方式都要截图验收**：`./build/bin/xdesktop-<name>`（独立窗口）和 `xdesktopcore --menu --png`（开始菜单里能点）。
 
 calc 的验收结果（Xvfb 1024×768×24）：鼠标 `7 + 5 =` → `12`；键盘 `9 * 9 =` → `81`。
 
@@ -110,7 +110,7 @@ calc 的验收结果（Xvfb 1024×768×24）：鼠标 `7 + 5 =` → `12`；键�
 
 一个 app 算"移植完成"要同时满足：
 
-- `./build/apps/xdesktop-<name>` 独立运行、窗口能开、能画、能响应键鼠；
+- `./build/bin/xdesktop-<name>` 独立运行、窗口能开、能画、能响应键鼠；
 - 开始菜单里点得开（`xdesktopcore --menu --png` 能看到、能通过 `xapp_open` 打开）；
 - 空闲 CPU ≈ 0（XJGUI 事件驱动，不重绘就不耗 CPU；`/proc/<pid>/stat` 实测）；
 - 至少一条自动化的数值断言（例如 calc 的 `7+5=12`、`9*9=81`），证明不是"看起来像"。

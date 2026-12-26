@@ -1,4 +1,18 @@
 cmake_minimum_required(VERSION 3.16)
+
+# A configure run inside the source tree puts executables next to the source
+# directories that share their names — apps/xskkpi-demo is both a directory of
+# sources and, in older trees, a target, so the link step fails with "cannot open
+# output file xskkpi-demo: is a directory". Refuse, and say what to type instead.
+if(CMAKE_BINARY_DIR STREQUAL CMAKE_SOURCE_DIR)
+    message(FATAL_ERROR
+        "Refusing to configure inside the source tree.\n"
+        "Use an out-of-source build directory:\n"
+        "  rm -f CMakeCache.txt Makefile cmake_install.cmake && rm -rf CMakeFiles apps/CMakeFiles\n"
+        "  cmake -S . -B build && make -C build\n"
+        "or simply: make            (the root GNUmakefile does this)")
+endif()
+
 project(XJGUI CXX)
 
 # ---------------------------------------------------------------------------
@@ -13,6 +27,10 @@ project(XJGUI CXX)
 #   -DXJGUI_BACKEND=stub  -> headless template backend (always builds)
 #   -DXJGUI_BACKEND=auto  -> x11 if found, else sdl2, else stub (default)
 # ---------------------------------------------------------------------------
+
+# Every executable lands in <build>/bin, so a target name can never collide with
+# a source directory of the same name and the paths are worth documenting.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 set(XJGUI_BACKEND "auto" CACHE STRING "x11 | sdl2 | sdl3 | stub | auto")
 
