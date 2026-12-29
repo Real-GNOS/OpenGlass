@@ -138,6 +138,41 @@ int settings_generation() { return g_generation; }
 
 void settings_touch() { ++g_generation; }
 
+void set_dark_mode(bool v) {
+    DesktopSettings& s = settings();
+    if (s.dark_mode == v) return;
+    s.dark_mode = v;
+    settings_touch();
+    settings_save();
+}
+
+void set_taskbar_alpha(int v) {
+    DesktopSettings& s = settings();
+    v = clampi(v, 0, 255);
+    if (s.taskbar_alpha == v) return;
+    s.taskbar_alpha = v;
+    settings_touch();
+    settings_save();
+}
+
+void set_shortcut_bar_alpha(int v) {
+    DesktopSettings& s = settings();
+    v = clampi(v, 0, 255);
+    if (s.shortcut_bar_alpha == v) return;
+    s.shortcut_bar_alpha = v;
+    settings_touch();
+    settings_save();
+}
+
+void set_ctrlmenu_background(const char* path) {
+    DesktopSettings& s = settings();
+    std::string v = path ? path : "";
+    if (s.ctrlmenu_background == v) return;
+    s.ctrlmenu_background = v;
+    settings_touch();
+    settings_save();
+}
+
 void set_volume(int v) {
     DesktopSettings& s = settings();
     v = clampi(v, 0, 100);
@@ -205,6 +240,10 @@ void settings_load() {
         else if (key == "brightness") s.brightness = clampi(std::atoi(val.c_str()), kMinBrightness, 100);
         else if (key == "dock_visible") s.dock_visible = (val == "1" || val == "true");
         else if (key == "wallpaper") s.wallpaper = val;
+        else if (key == "dark_mode") s.dark_mode = (val == "1" || val == "true");
+        else if (key == "taskbar_alpha") s.taskbar_alpha = clampi(std::atoi(val.c_str()), 0, 255);
+        else if (key == "shortcut_bar_alpha") s.shortcut_bar_alpha = clampi(std::atoi(val.c_str()), 0, 255);
+        else if (key == "ctrlmenu_background") s.ctrlmenu_background = val;
     }
     std::fclose(f);
 
@@ -230,6 +269,10 @@ bool settings_save() {
     std::fprintf(f, "brightness=%d\n", s.brightness);
     std::fprintf(f, "dock_visible=%d\n", s.dock_visible ? 1 : 0);
     std::fprintf(f, "wallpaper=%s\n", s.wallpaper.c_str());
+    std::fprintf(f, "dark_mode=%d\n", s.dark_mode ? 1 : 0);
+    std::fprintf(f, "taskbar_alpha=%d\n", s.taskbar_alpha);
+    std::fprintf(f, "shortcut_bar_alpha=%d\n", s.shortcut_bar_alpha);
+    std::fprintf(f, "ctrlmenu_background=%s\n", s.ctrlmenu_background.c_str());
     std::fclose(f);
     return true;
 }

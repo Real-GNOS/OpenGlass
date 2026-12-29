@@ -61,8 +61,15 @@ inline uint32_t dock_glass() {
     double a = p.opacity;
     if (a < 0) a = 0;
     if (a > 1) a = 1;
+    // ctrlmenu.settings 外观 -> 栏透明度 writes taskbar_alpha/shortcut_bar_alpha
+    // (0..255); og.json stays the fallback so an untouched install still looks
+    // exactly like the kernel.
+    const DesktopSettings& s = settings();
+    int alpha = (s.taskbar_alpha >= 0 && s.taskbar_alpha <= 255 && s.taskbar_alpha != 125)
+                    ? s.taskbar_alpha
+                    : (int)(a * 255.0 + 0.5);
     return pack_rgba((uint8_t)((p.color >> 16) & 0xFF), (uint8_t)((p.color >> 8) & 0xFF),
-                     (uint8_t)(p.color & 0xFF), (uint8_t)(a * 255.0 + 0.5));
+                     (uint8_t)(p.color & 0xFF), (uint8_t)alpha);
 }
 
 // user/launcher/launcher.rs palette. The kernel launcher is opaque; keep the
@@ -101,6 +108,8 @@ const int kStatusPadX = 16;   // left inset inside the column
 const int kStatusPadR = 20;   // right inset
 const int kStatusVolY = 130;  // volume slider centre line
 const int kStatusBriY = 214;  // brightness slider centre line
+const int kMenuStatusRowY = 116;  // first ctrlmenu row inside the status column
+const int kMenuStatusRowH = 40;
 
 // Desktop context-menu metrics.
 const int kDeskMenuTitleH = 22;  // draggable title strip
@@ -544,7 +553,13 @@ void Desktop::draw_top_bar() {
     const int tw = font_->measure(buf, 10);
     const int cw = tw + 12;
     const int cx = x2 - cw - 3;
-    kblend_rect(screen_, cx, 0, x2 - 3, h - 1, dock_glass());
+    // 不要再叠一块 dock_glass()。顶栏整条已经是这一种玻璃，kblend_rect 是
+    // alpha 混合，同一块叠两次等于把不透明度从 0.49 抬到约 0.74 —— 时钟区
+    // 就成了一块比顶栏其余部分更白的"贴纸"。
+    //
+    // 上游 XJ380 的 draw_time()（user/dock/dock.cpp:425）确实也画了一块，
+    // 但它用 xapi_DrawRect 同色"覆盖"，覆盖同色等于什么都没变，所以原版是
+    // 一整条、时钟直接浮在透明上。这里只需要把字画上去。
     font_->render_text(screen_, cx + 6, ty, buf, colors::BLACK(), 10);
 }
 
@@ -761,7 +776,6 @@ void Desktop::draw_menu_status_bar(Pixmap& panel) {
     const int sx = menu_list_w();
     const int x1 = sx + kStatusPadX;
     const int x2 = W - kStatusPadR;
-    const DesktopSettings& s = settings();
 
     kblend_rect(panel, sx, 1, W - 2, H - 2, LM_PANEL());
     kfill_rect(panel, sx, 1, sx, H - 2, LM_LINE());
@@ -774,35 +788,22 @@ void Desktop::draw_menu_status_bar(Pixmap& panel) {
     if (lt) {
         std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d", lt->tm_year + 1900, lt->tm_mon + 1,
                       lt->tm_mday);
-        font_->render_text(panel, x1, 52, buf, LM_MUTED(), 10);
+        font_->render_text(panel, x1, 58, buf, LM_MUTED(), 10);
     }
     kfill_rect(panel, x1, 74, x2, 74, LM_LINE());
 
-    // 音量
-    std::snprintf(buf, sizeof(buf), "%d%%", s.muted ? 0 : s.volume);
-    font_->render_text(panel, x1, kStatusVolY - 32, "音量", LM_TEXT(), 11);
-    font_->render_text(panel, x2 - font_->measure(buf, 10), kStatusVolY - 31, buf, LM_MUTED(), 10);
-    draw_slider(panel, x1, x2, kStatusVolY, s.muted ? 0 : s.volume, LM_LINE(),
-                s.muted ? LM_MUTED() : LM_ACCENT(), kcolor(0xffffffff));
-    font_->render_text(panel, x1, kStatusVolY + 12, s.muted ? "已静音" : "点击滑条调节",
-                       s.muted ? LM_ERROR() : LM_MUTED(), 9);
-
-    // 亮度 — the slider runs the full 0..100 travel and maps onto the clamped
-    // kMinBrightness..100 range, so the knob still reaches both ends.
-    int bri_pct = (s.brightness - kMinBrightness) * 100 / (100 - kMinBrightness);
-    std::snprintf(buf, sizeof(buf), "%d%%", s.brightness);
-    font_->render_text(panel, x1, kStatusBriY - 32, "亮度", LM_TEXT(), 11);
-    font_->render_text(panel, x2 - font_->measure(buf, 10), kStatusBriY - 31, buf, LM_MUTED(), 10);
-    draw_slider(panel, x1, x2, kStatusBriY, bri_pct, LM_LINE(), LM_ACCENT(), kcolor(0xffffffff));
-    font_->render_text(panel, x1, kStatusBriY + 12, "软件亮度，不改动显示器", LM_MUTED(), 9);
-
-    kfill_rect(panel, x1, kStatusBriY + 34, x2, kStatusBriY + 34, LM_LINE());
-    font_->render_text(panel, x1, kStatusBriY + 44, "程序坞", LM_TEXT(), 11);
-    const char* dock_state = settings().dock_visible ? "已显示" : "已隐藏";
-    font_->render_text(panel, x2 - font_->measure(dock_state, 10), kStatusBriY + 45, dock_state,
-                       LM_MUTED(), 10);
-    const Pixmap& sw = icon_pixmap(settings().dock_visible ? "switch_on" : "switch_off", 28);
-    if (sw.width > 0) blend_png(panel, x1, kStatusBriY + 62, sw);
+    // XJ380 keeps volume, brightness and the dock switch inside ctrlmenu
+    // (user/ctrlmenu, resources/ctrlmenu.settings). The launcher therefore only
+    // carries a door into it — three rows that land on ctrlmenu's pages — instead
+    // of the Windows-11 style quick panel this column used to be.
+    font_->render_text(panel, x1, 92, "控制中心", LM_MUTED(), 10);
+    static const char* kRows[3] = {"系统与硬件", "外观与声音", "网络"};
+    for (int i = 0; i < 3; ++i) {
+        int y = kMenuStatusRowY + i * kMenuStatusRowH;
+        kfill_rect(panel, x1, y, x2, y, LM_LINE());
+        font_->render_text(panel, x1, y + 9, kRows[i], LM_TEXT(), 11);
+        font_->render_text(panel, x2 - font_->measure(">", 11), y + 9, ">", LM_MUTED(), 11);
+    }
 
     font_->render_text(panel, x1, H - 30, "拖动顶边可调宽", LM_MUTED(), 9);
 }
@@ -1123,14 +1124,22 @@ void Desktop::handle_click(int mx, int my, int button) {
             menu_wdrag_w0_ = menu_w_;
             return;
         }
-        if (int slider = hit_menu_slider(mx, my)) {
-            menu_slider_drag_ = slider;
-            drag_menu_slider(slider, mx);
-            return;
-        }
+        // The status column is a door into ctrlmenu, not a switch board.
 
         int ox = menu_origin_x(), oy = menu_origin_y();
         if (mx >= ox && mx < ox + menu_w_ && my >= oy && my < oy + kMenuH) {
+            // The status column is a door into ctrlmenu: one row per page, the
+            // same three the column paints in draw_menu_status_bar().
+            if (mx >= ox + menu_list_w()) {
+                int srow = (my - oy - kMenuStatusRowY) / kMenuStatusRowH;
+                static const char* kPages[3] = {"system", "appearance", "network"};
+                if (srow >= 0 && srow < 3) {
+                    close_start_menu();
+                    xapp_set_open_hint(kPages[srow]);
+                    launch_app(XAPP_SETTINGS);
+                }
+                return;
+            }
             int row = (my - oy - 86) / 30;
             if (row >= 0 && row < (int)menu_results_.size() && mx >= ox + 16 &&
                 mx < ox + menu_list_w() - 16) {

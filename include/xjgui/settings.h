@@ -23,6 +23,15 @@ struct DesktopSettings {
     int brightness = 100;   // kMinBrightness..100, software dim overlay
     bool dock_visible = true;
     std::string wallpaper;  // absolute path; empty = the bundled default
+
+    // --- ctrlmenu.settings keys (the 外观 page) ---------------------------
+    // XJ380 keeps 深色模式 / 两处栏透明度 / 控制中心背景 in the same settings
+    // file as the wallpaper. dark_mode is preference-only there too ("外观暂不
+    // 改变"), so it round-trips without repainting anything.
+    bool dark_mode = false;
+    int taskbar_alpha = 125;        // 0..255, the dock/top bar glass
+    int shortcut_bar_alpha = 125;   // 0..255, the quick bar glass
+    std::string ctrlmenu_background;  // absolute path; empty = bundled
 };
 
 // The dim overlay stops here so a mis-set brightness can never leave the user
@@ -39,6 +48,10 @@ void set_volume(int v);
 void set_muted(bool v);
 void set_brightness(int v);
 void set_dock_visible(bool v);
+void set_dark_mode(bool v);
+void set_taskbar_alpha(int v);
+void set_shortcut_bar_alpha(int v);
+void set_ctrlmenu_background(const char* path);
 
 // Apply `path` as the desktop wallpaper, or restore the bundled default when
 // `path` is null/empty. Returns false and keeps the current wallpaper when the

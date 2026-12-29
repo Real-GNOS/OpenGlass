@@ -65,8 +65,10 @@ int fit_size(const char* s, int start, int floor, int max_w) {
 void system_version(char* out, size_t n) {
     utsname u;
     std::memset(&u, 0, sizeof(u));
+    // sysname 必须来自 uname(2)，不能写死 "Linux"：在 FreeBSD 上（或挂了
+    // 身份 shim 的进程里）它会是 XSK，这台机器的身份层就体现在这一行。
     if (uname(&u) == 0)
-        std::snprintf(out, n, "XJGUI 1.0 · Linux %s", u.release);
+        std::snprintf(out, n, "XJGUI 1.0 · %s %s", u.sysname, u.release);
     else
         std::snprintf(out, n, "XJGUI 1.0 · Linux x86-64");
 }
